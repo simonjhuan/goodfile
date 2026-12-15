@@ -3,8 +3,10 @@ package com.goodfile.app;
 import android.content.Context;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -27,6 +29,7 @@ public class NsdPlugin extends Plugin {
     private final AtomicBoolean resolving = new AtomicBoolean(false);
     private final ConcurrentLinkedQueue<NsdServiceInfo> resolveQueue = new ConcurrentLinkedQueue<>();
     private volatile String registeredName = null;
+    private WifiManager.MulticastLock multicastLock;
 
     private NsdManager getNsdManager() {
         if (nsdManager == null) {
@@ -41,6 +44,9 @@ public class NsdPlugin extends Plugin {
         String deviceName = call.getString("deviceName", android.os.Build.MODEL);
         String fileName = call.getString("fileName", "");
         String tok = call.getString("token", "");
+        // Port that answers "may I send you a file?" whatever our role is; 0 = don't ask us.
+        int askPort = call.getInt("askPort", 0);
+        // "ready" = only open for such questions, nothing being sent or received.
         // "send" = advertising a file we're serving (scan our QR to pull it).
         // "recv" = advertising that we accept a push, which is what lets the
         // other device send with one tap and no QR at all.
@@ -61,6 +67,7 @@ public class NsdPlugin extends Plugin {
         // Stable per-install id so the other side can recognise this device
         // across sessions even if its display name or IP changes.
         info.setAttribute("did", deviceId());
+        if (askPort > 0) info.setAttribute("ask", String.valueOf(askPort));
         if (tok != null && !tok.isEmpty()) info.setAttribute("tok", safeAttr(tok));
 
         registrationListener = new NsdManager.RegistrationListener() {
@@ -101,6 +108,8 @@ public class NsdPlugin extends Plugin {
         stopDiscoveryInternal();
         resolveQueue.clear();
         resolving.set(false);
+        // Before Android 13 the Wi-Fi chip drops other devices' announcements unless an app asks.
+        holdMulticast(true);
 
         discoveryListener = new NsdManager.DiscoveryListener() {
             @Override public void onStartDiscoveryFailed(String serviceType, int errorCode) {
@@ -114,6 +123,7 @@ public class NsdPlugin extends Plugin {
             }
             @Override public void onDiscoveryStopped(String serviceType) {}
             @Override public void onServiceFound(NsdServiceInfo info) {
+                Log.d("GfNsd", "found " + info.getServiceName());
                 // Skip our own service
                 if (registeredName != null && registeredName.equals(info.getServiceName())) return;
                 resolveQueue.add(info);
@@ -154,6 +164,7 @@ public class NsdPlugin extends Plugin {
         try {
             getNsdManager().resolveService(info, new NsdManager.ResolveListener() {
                 @Override public void onResolveFailed(NsdServiceInfo i, int errorCode) {
+                    Log.w("GfNsd", "resolve failed " + errorCode + " " + i.getServiceName());
                     resolving.set(false);
                     drainResolveQueue();
                 }
@@ -183,6 +194,8 @@ public class NsdPlugin extends Plugin {
                     ev.put("fileName", file != null ? file : "");
                     ev.put("role", role);
                     ev.put("deviceId", did != null ? did : "");
+                    String ask = attrStr(attrs, "ask");
+                    ev.put("askPort", ask != null && ask.matches("[1-9][0-9]{0,4}") ? Integer.parseInt(ask) : 0);
                     ev.put("ip", ip != null ? ip : "");
                     ev.put("port", port);
                     ev.put("url", url);
@@ -205,7 +218,28 @@ public class NsdPlugin extends Plugin {
         }
     }
 
+    private void holdMulticast(boolean on) {
+        try {
+            if (multicastLock == null) {
+                WifiManager wifi = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                multicastLock = wifi.createMulticastLock("goodfile");
+                multicastLock.setReferenceCounted(false);
+            }
+            if (on) multicastLock.acquire();
+            else multicastLock.release();
+        } catch (Exception e) {
+            Log.w("GfNsd", "multicast lock", e);
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        stopDiscoveryInternal();
+        unregisterInternal();
+    }
+
     private void stopDiscoveryInternal() {
+        holdMulticast(false);
         if (discoveryListener != null) {
             try { getNsdManager().stopServiceDiscovery(discoveryListener); } catch (Exception ignored) {}
             discoveryListener = null;

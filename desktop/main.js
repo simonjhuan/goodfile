@@ -13,6 +13,7 @@ let servedMimeType = '';
 let servedToken = '';
 let receiveServer = null;
 let receiveToken = '';
+const receivedPaths = new Set();
 const MAX_RECEIVE_BYTES = 4 * 1024 * 1024 * 1024;
 
 // Windows boxes are full of virtual adapters (VirtualBox, VMware, WSL, Hyper-V,
@@ -60,6 +61,10 @@ function getLanIP() {
   return '127.0.0.1';
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
 function startFileServer(fileName, mimeType, buffer) {
   return new Promise((resolve, reject) => {
     if (fileServer) { fileServer.close(); fileServer = null; }
@@ -96,7 +101,13 @@ function startFileServer(fileName, mimeType, buffer) {
         return;
       }
 
-      // Download page
+      // Download page. It embeds the tokenised link, so it needs the token too --
+      // otherwise anyone on the Wi-Fi who opens http://<ip>:8080/ gets the file.
+      if (requestUrl.searchParams.get('t') !== servedToken) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Invalid or expired download link');
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(`<!DOCTYPE html>
 <html>
@@ -125,7 +136,7 @@ function startFileServer(fileName, mimeType, buffer) {
   <div class="card">
     <div class="icon">📦</div>
     <h1>GOODFILE</h1>
-    <p>${servedFileName}</p>
+    <p>${escapeHtml(servedFileName)}</p>
     <a href="/download?t=${servedToken}">⬇ Download Now</a>
     <div class="size">${(servedBuffer.length / 1048576).toFixed(2)} MB</div>
   </div>
@@ -179,6 +190,7 @@ function startReceiveServer() {
       req.on('aborted', () => output.destroy());
       output.on('error', () => { res.writeHead(500); res.end('Unable to save file'); });
       output.on('finish', () => {
+        receivedPaths.add(destination);
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('file-received', { fileName, size: received, path: destination });
         res.writeHead(201, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, fileName, size: received }));
       });
@@ -205,6 +217,23 @@ ipcMain.handle('serve-buffer', async (event, fileName, mimeType, arrayBuffer) =>
 
 ipcMain.handle('start-receive-server', () => startReceiveServer());
 ipcMain.handle('stop-receive-server', () => stopReceiveServer());
+// Programs and scripts came from another device: show them in their folder instead of running them.
+const RUNS_CODE = /\.(exe|msi|msix|appx|com|scr|pif|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|cpl|msc|jar|reg|lnk|url|scf|inf|chm|iso|img|vhdx?|application|gadget|dll|py|pyw|sh|command|app|dmg|pkg|deb|rpm|appimage|desktop|run)$/i;
+
+// Only files this app received may be opened, never an arbitrary path from the page.
+async function openReceivedFile(filePath) {
+  if (!receivedPaths.has(filePath)) throw new Error('Unknown file');
+  if (!fs.existsSync(filePath)) throw new Error('File not found');
+  // Windows ignores trailing dots and spaces, so "a.exe." would still run.
+  if (!RUNS_CODE.test(filePath.replace(/[. ]+$/, '')) && path.extname(filePath)) {
+    const error = await shell.openPath(filePath);
+    if (!error) return { how: 'app' };
+  }
+  shell.showItemInFolder(filePath);
+  return { how: 'folder' };
+}
+
+ipcMain.handle('open-received-file', (_event, filePath) => openReceivedFile(filePath));
 ipcMain.handle('stop-server', () => { stopFileServer(); });
 ipcMain.handle('get-lan-ip', () => getLanIP());
 

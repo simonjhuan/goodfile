@@ -331,7 +331,7 @@
     .nav-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;border-radius:14px;background:none;border:none;color:var(--t3);transition:background .2s,color .2s;cursor:pointer}
     .nav-item.on{background:var(--blue);color:#fff;box-shadow:0 4px 14px rgba(41,121,255,.25)}
     .nav-item:active{opacity:.7}
-    .nav-ic{font-size:19px;line-height:1;transition:transform .2s}.nav-item.on .nav-ic{transform:scale(1.1)}
+    .nav-ic{font-size:19px;line-height:1;transition:transform .2s}.nav-ic svg{display:block;width:20px;height:20px}.nav-item.on .nav-ic{transform:scale(1.1)}
     .nav-lbl{font-size:10px;font-weight:600;letter-spacing:.2px}
     #p2p-scan-wrap{display:none;position:fixed;inset:0;z-index:500;background:#000}#p2p-scan-wrap.on{display:block}
     #p2p-scan-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -522,6 +522,15 @@
 
     <!-- QR -->
     <div class="screen" id="s-qr">
+      <!-- The no-QR path: other phones with goodfile open. One tap asks them to accept. -->
+      <div class="nearby" id="nearby-card" style="display:none">
+        <div class="nearby-head">
+          <span class="nearby-ttl">⚡ ส่งตรงถึงเครื่องใกล้เคียง</span>
+          <span class="nearby-hint">ไม่ต้องสแกน QR</span>
+        </div>
+        <div id="nearby-list"></div>
+      </div>
+      <div class="nearby nearby-hint" id="nearby-empty" style="display:none;text-align:center">เปิด goodfile บนมือถืออีกเครื่องใน Wi-Fi เดียวกัน แล้วแตะชื่อเครื่องที่ขึ้นตรงนี้</div>
       <div class="qr-hero" id="qr-wrap"><div class="qr-empty">Send a file first<br>to generate QR code</div></div>
       <div class="conn-status" id="conn-status" style="display:none">
         <div class="conn-dot" id="conn-dot"></div>
@@ -538,15 +547,9 @@
         <div class="ch-l">3. ถ้ายังไม่ได้ ลองใช้ Hotspot จากเครื่องหนึ่ง</div>
         <div class="ch-l">ให้อีกเครื่องเชื่อมต่อ Hotspot แล้วสแกนใหม่</div>
       </div>
-      <!-- The no-QR path: devices that advertised themselves as ready to receive.
-           One tap pushes the file straight to them. -->
-      <div class="nearby" id="nearby-card" style="display:none">
-        <div class="nearby-head">
-          <span class="nearby-ttl">⚡ ส่งตรงถึงเครื่องใกล้เคียง</span>
-          <span class="nearby-hint">ไม่ต้องสแกน QR</span>
-        </div>
-        <div id="nearby-list"></div>
-      </div>
+      <!-- Tap to Connect (www/tap-connect*.js): pair with a receiver that is
+           listening for taps, then push through the same one-tap send path. -->
+      <button class="btn btn-ghost" id="btn-tap-connect" type="button" style="display:none">👆 เคาะเพื่อเชื่อมต่อ</button>
       <div class="howto">
         <div class="howto-head">รับไฟล์ใน 3 ขั้นตอน</div>
         <div class="howto-row"><div class="howto-n">1</div><div class="howto-t">ให้อีกเครื่องต่อ Wi-Fi เดียวกัน</div></div>
@@ -659,7 +662,7 @@
             <div class="done-ic">✅</div><div class="done-title">Received!</div>
             <div class="done-sub" id="pr4-sub">—</div>
           </div></div>
-          <button class="btn btn-ghost" id="pr4-open-btn" type="button" style="display:none">📂 Open / Share</button>
+          <button class="btn btn-ghost" id="pr4-open-btn" type="button" style="display:none">📂 เปิดไฟล์</button>
           <button class="btn btn-green" id="btn-p2p-recv-again" type="button">⚡ Receive another</button>
         </div>
       </div>
@@ -699,14 +702,15 @@
           <span class="tag tag-green" id="recv-qr-status">พร้อม</span>
         </div>
         <div class="card-body" style="align-items:center">
-          <div id="recv-pair-card" style="width:100%;padding:16px;border-radius:18px;background:linear-gradient(135deg,rgba(0,230,118,.14),rgba(41,121,255,.12));border:1px solid rgba(0,230,118,.3);text-align:center">
+          <div id="recv-pair-card" style="display:none;width:100%;padding:16px;border-radius:18px;background:linear-gradient(135deg,rgba(0,230,118,.14),rgba(41,121,255,.12));border:1px solid rgba(0,230,118,.3);text-align:center">
             <div style="font-size:11px;color:var(--t3);font-weight:700;letter-spacing:.8px">PC เปิด gf.maew0009.workers.dev</div>
             <div id="recv-pair-code" style="font:900 46px/1.2 'DM Mono',monospace;letter-spacing:12px;color:var(--green);padding-left:12px;margin:8px 0">----</div>
             <div id="recv-pair-note" style="font-size:12px;color:var(--t2)">กำลังสร้างรหัส 4 ตัว...</div>
             <div id="recv-pair-expiry" style="font-size:11px;color:var(--t3);margin-top:5px"></div>
             <button class="btn btn-ghost btn-sm" id="btn-recv-new-code" type="button" style="margin-top:10px">สร้างรหัสใหม่</button>
           </div>
-          <div style="width:100%;display:flex;align-items:center;gap:10px;color:var(--t4);font-size:10px"><span style="height:1px;background:var(--card-bd2);flex:1"></span>หรือใช้ QR ใน Wi-Fi เดียวกัน<span style="height:1px;background:var(--card-bd2);flex:1"></span></div>
+          <button class="btn btn-ghost btn-sm" id="btn-tap-listen" type="button" style="display:none">👂 รอการเคาะเพื่อเชื่อมต่อ</button>
+          <div id="recv-pair-or" style="width:100%;display:none;align-items:center;gap:10px;color:var(--t4);font-size:10px"><span style="height:1px;background:var(--card-bd2);flex:1"></span>หรือใช้ QR ใน Wi-Fi เดียวกัน<span style="height:1px;background:var(--card-bd2);flex:1"></span></div>
           <div style="font-size:12px;color:var(--t3);text-align:center;line-height:1.6">ให้เครื่องส่ง scan QR นี้<br>แล้วกด Upload เพื่อส่งไฟล์มาหาคุณ</div>
           <div id="recv-qr-wrap" style="background:#fff;padding:12px;border-radius:16px;box-shadow:0 8px 40px rgba(0,0,0,.4)">
             <div id="recv-qr-box" style="width:220px;height:220px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#aaa">กำลังโหลด...</div>
@@ -787,6 +791,7 @@
         <div class="dl-prog-actions">
           <button class="btn btn-danger btn-sm" id="btn-dl-cancel" type="button">ยกเลิก</button>
           <button class="btn btn-green btn-sm" id="btn-dl-resume" type="button" style="display:none">ดาวน์โหลดต่อ</button>
+          <button class="btn btn-blue btn-sm" id="btn-dl-open" type="button" style="display:none">📂 เปิดไฟล์</button>
         </div>
       </div>
       <div class="card" id="clip-recv-card" style="display:none">
@@ -843,6 +848,14 @@
             <div class="set-row">
               <div class="set-txt"><div class="set-nm">โหมดสว่าง</div><div class="set-sub">สลับพื้นหลังสว่าง/มืด</div></div>
               <label class="ar-sw"><input type="checkbox" id="set-light"><span class="ar-sl"></span></label>
+            </div>
+            <div class="set-row">
+              <div class="set-txt"><div class="set-nm">เสียงกริ่ง</div><div class="set-sub">ดังเมื่อรับไฟล์เสร็จ</div></div>
+              <label class="ar-sw"><input type="checkbox" id="set-bell"><span class="ar-sl"></span></label>
+            </div>
+            <div class="set-row" id="ready-row" style="display:none">
+              <div class="set-txt"><div class="set-nm">ให้เครื่องใกล้เคียงเห็น</div><div class="set-sub">ส่งหากันได้เมื่อเปิดแอปไว้ · ถามก่อนรับทุกครั้ง</div></div>
+              <label class="ar-sw"><input type="checkbox" id="set-ready"><span class="ar-sl"></span></label>
             </div>
             <div class="set-row">
               <div class="set-txt"><div class="set-nm">ส่งทั้งโฟลเดอร์</div><div class="set-sub">รวมเป็นไฟล์ zip ก่อนส่ง</div></div>
@@ -1019,6 +1032,41 @@
     var m = s.match(/:\s*(.+?)$/);
     return m ? m[1].slice(0,40) : '';
   }
+
+  // ===== Bell when a file has been received (made in code, so it works offline) =====
+  var _bellCtx=null,_bellLast=0,_bellTimer=null;
+  function bellOn(){try{return localStorage.getItem('gf_bell')!=='off';}catch(e){return true;}}
+  function bellCtx(){
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!_bellCtx&&AC)_bellCtx=new AC();
+    return _bellCtx;
+  }
+  function playReceiveBell(){
+    if(!bellOn()||Date.now()-_bellLast<1500)return; // one ring for a burst of files
+    _bellLast=Date.now();
+    try{
+      var ctx=bellCtx();if(!ctx)return;
+      ctx.resume().then(function(){
+        var t0=ctx.currentTime+0.03;
+        [[1318.5,0],[1046.5,0.28]].forEach(function(note){           // ding (E6), dong (C6)
+          [[1,0.4,1.3],[2,0.12,0.7],[2.76,0.06,0.4]].forEach(function(p){ // pitch ratio, level, ring time
+            var o=ctx.createOscillator(),g=ctx.createGain(),t=t0+note[1];
+            o.frequency.value=note[0]*p[0];
+            g.gain.setValueAtTime(0.0001,t);
+            g.gain.exponentialRampToValueAtTime(p[1],t+0.008);
+            g.gain.exponentialRampToValueAtTime(0.0001,t+p[2]);
+            o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+p[2]+0.05);
+          });
+        });
+        clearTimeout(_bellTimer);
+        _bellTimer=setTimeout(function(){ctx.suspend();},2200); // release the audio output
+      }).catch(function(){});
+    }catch(e){}
+  }
+  // Browsers and iOS keep audio locked until the first tap.
+  document.addEventListener('click',function(){
+    try{var c=bellOn()&&bellCtx();if(c&&Date.now()-_bellLast>2200)c.resume().then(function(){if(Date.now()-_bellLast>2200)c.suspend();}).catch(function(){});}catch(e){}
+  },{once:true,capture:true});
 
   function celebrate(type, title, sub){
     if(typeof type !== 'string'){ return; }
@@ -1212,7 +1260,7 @@
   // 'qr' and 'p2p' are sub-screens of the Send flow now that the bottom nav
   // only has 3 tabs -- they highlight n-send rather than a nav item of their own.
   var navTabOf={send:'send',qr:'send',p2p:'send',recv:'recv',hist:'hist'};
-  function go(tab){var navTab=navTabOf[tab]||tab;tabs.forEach(function(t){var s=$('s-'+t);if(s)s.classList.toggle('on',t===tab);});['send','recv','hist'].forEach(function(t){var n=$('n-'+t);if(n)n.classList.toggle('on',t===navTab);});if(tab!=='recv'){stopScan();nsdStopDiscovery();}if(tab==='recv'){recvBuildQR();}if(tab!=='p2p')stopP2pScan();
+  function go(tab){if(window.GFTapUI)window.GFTapUI.close();var navTab=navTabOf[tab]||tab;tabs.forEach(function(t){var s=$('s-'+t);if(s)s.classList.toggle('on',t===tab);});['send','recv','hist'].forEach(function(t){var n=$('n-'+t);if(n)n.classList.toggle('on',t===navTab);});if(tab!=='recv'){stopScan();nsdStopDiscovery();}if(tab==='recv'){recvBuildQR();}if(tab!=='p2p')stopP2pScan();
     // On the QR screen, look for devices ready to receive so the file can be
     // pushed with one tap instead of scanned.
     if(tab==='qr'&&srvURL)nearbyStartForSend();else if(tab!=='qr')nearbyStop();
@@ -1223,7 +1271,7 @@
   function renderFileList(){var flist=$('flist'),items=$('flist-items'),count=$('flist-count');if(!fileQueue.length){flist.classList.remove('on');return;}flist.classList.add('on');count.textContent=fileQueue.length;items.innerHTML='';fileQueue.forEach(function(f,i){var row=document.createElement('div');row.className='flist-row';row.innerHTML='<span class="flist-ic">'+fileEmoji(f.name)+'</span><span class="flist-nm">'+f.name+'</span><span class="flist-sz">'+fmt(f.size)+'</span><button class="flist-del" data-i="'+i+'" type="button">✕</button>';items.appendChild(row);});var btns=items.querySelectorAll('.flist-del');for(var x=0;x<btns.length;x++)btns[x].addEventListener('click',function(){fileQueue.splice(parseInt(this.dataset.i),1);renderFileList();});if(fileQueue.length>0&&!srvURL)startSendQueue();}
   function startSendQueue(){if(!fileQueue.length)return;if(fileQueue.length===1){processFile(fileQueue[0]);return;}loadJSZip(function(){var zip=new JSZip();fileQueue.forEach(function(f){zip.file(f.name,f);});setProgress('Zipping '+fileQueue.length+' files...',20);zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:5}}).then(function(blob){var d=new Date().toISOString().slice(0,10);processFile(new File([blob],'files-'+d+'.zip',{type:'application/zip'}));});});}
   function onFolder(input){var files=Array.from(input.files);input.value='';if(!files.length)return;var folderName=files[0].webkitRelativePath.split('/')[0]||'folder';loadJSZip(function(){var zip=new JSZip();files.forEach(function(f){zip.file(f.webkitRelativePath,f);});setProgress('Zipping folder...',20);zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:5}}).then(function(blob){var zipFile=new File([blob],folderName+'.zip',{type:'application/zip'});celebrate('file','Folder selected!',folderName+' is ready to send');processFile(zipFile);});});}
-  function loadJSZip(cb){if(window.JSZip){cb();return;}var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=cb;document.head.appendChild(s);}
+  function loadJSZip(cb){if(window.JSZip){cb();return;}var s=document.createElement('script');s.src='jszip.min.js';s.onload=cb;document.head.appendChild(s);}
   function sendText(){var text=$('paste-ta').value.trim();if(!text){toast('ไม่มีข้อความ');return;}processFile(new File([text],'shared-text.txt',{type:'text/plain'}));$('paste-wrap').classList.remove('on');}
   function processFile(file){curFile=file;if(window.electronAPI){startDesktop(file);return;}if(_isIOS&&!getPlugin()){iosGoP2P(file);return;}showErr(null);$('prog').classList.add('on');$('prog-ic').textContent=fileEmoji(file.name);$('prog-name').textContent=file.name;$('prog-size').textContent=fmt(file.size);showXbar(file.name,fileEmoji(file.name),file.size);setProgress('Starting...',30);
     if(getPlugin()){startNative(file);return;}
@@ -1485,7 +1533,7 @@ function startNative(file){
   function buildQR(url,file){var wrap=$('qr-wrap');wrap.innerHTML='';var qrFrame=document.createElement('div');qrFrame.className='qr-frame';var qrDiv=document.createElement('div');qrFrame.appendChild(qrDiv);wrap.appendChild(qrFrame);var fname=document.createElement('div');fname.className='qr-fn';fname.textContent=file?file.name:'File';wrap.appendChild(fname);var fsize=document.createElement('div');fsize.className='qr-fs';fsize.textContent=file?fmt(file.size):'';wrap.appendChild(fsize);var urlBox=document.createElement('div');urlBox.className='qr-url';urlBox.textContent=url;urlBox.addEventListener('click',function(){copyURL(url);});wrap.appendChild(urlBox);var shareBtn=document.createElement('button');shareBtn.className='qr-share-btn';shareBtn.type='button';shareBtn.textContent='Share Link';shareBtn.addEventListener('click',doShare);wrap.appendChild(shareBtn);qrDiv.innerHTML='<div style="width:240px;height:240px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#aaa">Loading QR...</div>';function makeQR(a){a=a||0;if(window.QRCode){qrDiv.innerHTML='';try{new QRCode(qrDiv,{text:url,width:240,height:240,colorDark:'#000000',colorLight:'#ffffff',correctLevel:0});}catch(e){qrDiv.textContent=url;}}else if(a<40){setTimeout(function(){makeQR(a+1);},50);}else{qrDiv.textContent=url;}}makeQR();}
   function copyURL(url){var u=url||srvURL;if(!u)return;try{if(navigator.clipboard){navigator.clipboard.writeText(u).then(function(){toast('Copy URL แล้ว');}).catch(function(){toast(u);});}else{toast(u);}}catch(e){toast(u);}}
   function doShare(){if(!srvURL)return;if(navigator.share){navigator.share({title:'goodfile',url:srvURL}).catch(function(){});}else{copyURL(srvURL);}}
-  function doStop(){if(window.electronAPI){try{window.electronAPI.stopServer();}catch(e){}}if(getPlugin()){try{getPlugin().stopServer();}catch(e){}}nsdUnregister();
+  function doStop(){if(window.electronAPI){try{window.electronAPI.stopServer();}catch(e){}}if(getPlugin()){try{getPlugin().stopServer();}catch(e){}}nsdUnregister();if(window.gfReadySync)setTimeout(window.gfReadySync,400);
     if(_waitTimer){clearTimeout(_waitTimer);_waitTimer=null;}
     _clientSeen=false;_waitURL=null;qrTabAvail(false);
     var _ch=$('conn-help');if(_ch)_ch.classList.remove('on');
@@ -1506,10 +1554,11 @@ function startNative(file){
     }
     openInChrome(scannedURL);
   }
-  var _activeDownload=null;
+  var _activeDownload=null,_lastDownload=null,_p2pSavedName='';
   function startDownload(DL,url,fileName,resume){
     toast('⬇️ เริ่มดาวน์โหลดแล้ว: '+fileName);setBadge('Downloading',true);
     _activeDownload={DL:DL,url:url,fileName:fileName};
+    _lastDownload=null;var openBtn=$('btn-dl-open');if(openBtn)openBtn.style.display='none';
     var progCard=$('dl-prog-card'),progName=$('dl-prog-name'),progFill=$('dl-prog-fill'),progLbl=$('dl-prog-lbl'),resumeBtn=$('btn-dl-resume'),cancelBtn=$('btn-dl-cancel');
     if(progCard){progCard.classList.add('on');if(progName)progName.textContent=fileName;if(!resume&&progFill)progFill.style.width='0%';if(progLbl)progLbl.textContent=resume?'กำลังดาวน์โหลดต่อ...':'กำลังเชื่อมต่อ...';if(resumeBtn)resumeBtn.style.display='none';if(cancelBtn)cancelBtn.style.display='';}
     var fn=resume&&DL.resumeDownload?DL.resumeDownload.bind(DL):DL.downloadFile.bind(DL);
@@ -1542,9 +1591,9 @@ function startNative(file){
   function p2pOnSendDone(){p2pShowStep('ps',4);$('ps4-sub').textContent=p2pFile.name+'\n'+fmt(p2pFile.size)+' · ส่งสำเร็จ! 🎉';setBadge('Done',false);toast('✅ ส่งไฟล์สำเร็จ!');if(typeof launchConfetti==='function')launchConfetti();}
   function p2pApplyAnswer(answerCode){answerCode=(answerCode||'').trim();if(!answerCode){toast('กรุณาใส่ Answer Code');return;}var payload=p2pDecodePayload(answerCode);if(!payload||!payload.u){toast('❌ Code ไม่ถูกต้อง');return;}if(!p2pPc){toast('❌ ยังไม่ได้สร้าง Offer');return;}diagP2P(payload);diagWatchIce(p2pPc);var answerSdp=sdpBuild(payload,'answer');p2pPc.setRemoteDescription({type:'answer',sdp:answerSdp}).then(function(){toast('✅ เชื่อมต่อ! รอ DataChannel...');p2pShowStep('ps',3);}).catch(function(e){toast('Answer error: '+(e.message||String(e)));});}
   function p2pApplyOffer(offerCode){offerCode=(offerCode||'').trim();if(!offerCode){toast('กรุณาใส่ Offer Code');return;}var payload=p2pDecodePayload(offerCode);if(!payload||!payload.u){toast('❌ Code ไม่ถูกต้อง');return;}p2pResetPc();p2pRecvBuf=[];p2pRecvSize=0;p2pRecvMeta={name:payload.n||'file',size:payload.s||0,type:payload.t||'application/octet-stream'};$('pr2-ic').textContent=fileEmoji(p2pRecvMeta.name);$('pr2-name').textContent=p2pRecvMeta.name;$('pr2-size').textContent=fmt(p2pRecvMeta.size);p2pPc=new RTCPeerConnection({iceServers:P2P_ICE});diagP2P(payload);diagWatchIce(p2pPc);p2pPc.ondatachannel=function(e){p2pDc=e.channel;p2pDc.binaryType='arraybuffer';p2pDc.onopen=function(){p2pShowStep('pr',3);$('pr3-ic').textContent=fileEmoji(p2pRecvMeta.name);$('pr3-name').textContent=p2pRecvMeta.name;$('pr3-size').textContent=fmt(p2pRecvMeta.size);$('pr3-lbl').textContent='กำลังรับ...';setBadge('Receiving',true);_p2pSpeedStart=Date.now();};p2pDc.onmessage=function(ev){if(typeof ev.data==='string'){try{var msg=JSON.parse(ev.data);if(msg.done)p2pOnRecvDone();}catch(e){}}else{p2pRecvBuf.push(ev.data);p2pRecvSize+=ev.data.byteLength;var pct=p2pRecvMeta.size>0?Math.min(100,Math.round(p2pRecvSize/p2pRecvMeta.size*100)):0;$('pr3-fill').style.width=pct+'%';$('pr3-pct').textContent=pct+'%';var sec=(Date.now()-_p2pSpeedStart)/1000;if(sec>0&&p2pRecvSize>0)$('pr3-spd').textContent=fmtSpd(p2pRecvSize/sec);$('pr3-lbl').textContent=fmt(p2pRecvSize)+' / '+fmt(p2pRecvMeta.size);}};p2pDc.onerror=function(e){toast('Recv error: '+(e.message||e));};};var offerSdp=sdpBuild(payload,'offer');p2pPc.setRemoteDescription({type:'offer',sdp:offerSdp}).then(function(){return p2pPc.createAnswer();}).then(function(answer){return p2pPc.setLocalDescription(answer);}).then(function(){return waitIceDone(p2pPc);}).then(function(){var compact=sdpExtract(p2pPc.localDescription.sdp);var answerPayload=p2pEncodePayload({u:compact.u,p:compact.p,f:compact.f,c:compact.c});$('p2p-answer-code').textContent=answerPayload;p2pShowStep('pr',2);makeP2pQR($('p2p-answer-qr'),answerPayload,$('p2p-answer-qr-label'),function(){toast('✅ Answer QR พร้อม');});}).catch(function(e){toast('Offer error: '+(e.message||String(e)));});}
-  function p2pOnRecvDone(){var blob=new Blob(p2pRecvBuf,{type:p2pRecvMeta.type||'application/octet-stream'});var fileName=p2pRecvMeta.name||'goodfile-download',fileSize=p2pRecvMeta.size||p2pRecvSize;var FS=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Filesystem;var SHR=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Share;if(FS&&isNative()){var rdr=new FileReader();rdr.onload=function(){var b64=rdr.result.split(',')[1];FS.writeFile({path:fileName,data:b64,directory:'CACHE',recursive:false}).then(function(res){window._p2pSavedUri=res.uri;if(SHR){SHR.share({title:'บันทึก '+fileName,files:[res.uri]}).then(function(){p2pShowDone(fileName,fileSize,'Share Sheet');}).catch(function(){p2pShowDone(fileName,fileSize,'Cache');});}else{p2pShowDone(fileName,fileSize,'Cache');}}).catch(function(){p2pSaveBlobUrl(blob,fileName,fileSize);});};rdr.onerror=function(){p2pSaveBlobUrl(blob,fileName,fileSize);};rdr.readAsDataURL(blob);return;}p2pSaveBlobUrl(blob,fileName,fileSize);}
+  function p2pOnRecvDone(){window._p2pSavedUri='';var blob=new Blob(p2pRecvBuf,{type:p2pRecvMeta.type||'application/octet-stream'});var fileName=p2pRecvMeta.name||'goodfile-download',fileSize=p2pRecvMeta.size||p2pRecvSize;var FS=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Filesystem;var SHR=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Share;if(FS&&isNative()){var rdr=new FileReader();rdr.onload=function(){var b64=rdr.result.split(',')[1];FS.writeFile({path:fileName,data:b64,directory:'CACHE',recursive:false}).then(function(res){window._p2pSavedUri=res.uri;_p2pSavedName=fileName;if(SHR){SHR.share({title:'บันทึก '+fileName,files:[res.uri]}).then(function(){p2pShowDone(fileName,fileSize,'Share Sheet');}).catch(function(){p2pShowDone(fileName,fileSize,'Cache');});}else{p2pShowDone(fileName,fileSize,'Cache');}}).catch(function(){p2pSaveBlobUrl(blob,fileName,fileSize);});};rdr.onerror=function(){p2pSaveBlobUrl(blob,fileName,fileSize);};rdr.readAsDataURL(blob);return;}p2pSaveBlobUrl(blob,fileName,fileSize);}
   function p2pSaveBlobUrl(blob,fileName,fileSize){var url=URL.createObjectURL(blob);var a=document.createElement('a');a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){document.body.removeChild(a);},1000);setTimeout(function(){URL.revokeObjectURL(url);},60000);p2pShowDone(fileName,fileSize,'Downloads');}
-  function p2pShowDone(fileName,fileSize,location){p2pShowStep('pr',4);$('pr4-sub').textContent=fileName+'\n'+fmt(fileSize)+'\nบันทึกที่: '+location;setBadge('Done');toast('รับไฟล์สำเร็จ!');histAdd({type:'recv',name:fileName,size:fileSize,ip:'P2P'});}
+  function p2pShowDone(fileName,fileSize,location){p2pShowStep('pr',4);$('pr4-open-btn').style.display=window._p2pSavedUri?'':'none';$('pr4-sub').textContent=fileName+'\n'+fmt(fileSize)+'\nบันทึกที่: '+location;setBadge('Done');playReceiveBell();toast('รับไฟล์สำเร็จ!');histAdd({type:'recv',name:fileName,size:fileSize,ip:'P2P'});}
   function startP2pScan(target){p2pScanTarget=target;if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('❌ กล้องไม่รองรับ');return;}$('p2p-scan-wrap').classList.add('on');navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}}).then(function(stream){p2pScanStream=stream;var v=$('p2p-scan-video');v.srcObject=stream;v.setAttribute('playsinline','true');v.play();function startP2pJsQR(){if(!window.jsQR){setTimeout(startP2pJsQR,300);return;}function tick(){if(!p2pScanStream)return;if(v.readyState!==v.HAVE_ENOUGH_DATA){setTimeout(tick,150);return;}var canvas=$('p2p-scan-canvas'),W=400,H=Math.round(W*v.videoHeight/(v.videoWidth||1));canvas.width=W;canvas.height=H;var ctx=canvas.getContext('2d');ctx.drawImage(v,0,0,W,H);var img=ctx.getImageData(0,0,W,H);var code=window.jsQR(img.data,W,H,{inversionAttempts:'attemptBoth'});if(code&&code.data&&code.data.length>20){stopP2pScan();toast('✅ สแกนได้!');if(p2pScanTarget==='offer')p2pApplyOffer(code.data);else p2pApplyAnswer(code.data);return;}setTimeout(tick,150);}v.addEventListener('loadedmetadata',function(){setTimeout(tick,300);});if(v.readyState>=1)setTimeout(tick,300);}startP2pJsQR();}).catch(function(e){toast('กล้องไม่ทำงาน: '+(e.message||e));stopP2pScan();})}
   function stopP2pScan(){if(p2pScanStream){p2pScanStream.getTracks().forEach(function(t){t.stop();});p2pScanStream=null;}var v=$('p2p-scan-video');if(v)v.srcObject=null;$('p2p-scan-wrap').classList.remove('on');}
   function p2pResetPc(){stopP2pScan();clearInterval(_p2pSpeedTimer);if(p2pDc){try{p2pDc.close();}catch(e){}p2pDc=null;}if(p2pPc){try{p2pPc.close();}catch(e){}p2pPc=null;}p2pRecvBuf=[];p2pRecvSize=0;}
@@ -1554,7 +1603,7 @@ function startNative(file){
   function p2pResetReceiver(){p2pRecvBuf=[];p2pRecvSize=0;$('p2p-offer-input').value='';$('p2p-answer-qr').innerHTML='';p2pShowStep('pr',1);setBadge('Ready');}
 
   function getNsd(){return window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Nsd;}
-  function nsdRegister(port,fileName,token,role){var Nsd=getNsd();if(!Nsd)return;Nsd.register({port:port||8080,deviceName:getDeviceName(),fileName:fileName||'',token:token||'',role:role||'send'}).catch(function(){});}
+  function nsdRegister(port,fileName,token,role){var Nsd=getNsd();if(!Nsd)return;window._nsdRole=role||'send';Nsd.register({askPort:window.gfAskPort?window.gfAskPort():0,port:port||8080,deviceName:getDeviceName(),fileName:fileName||'',token:token||'',role:role||'send'}).catch(function(){});}
   // Advertising ourselves as a receiver is what lets the other device send with
   // one tap: it can push straight to our /upload, no QR to scan.
   function nsdRegisterReceiver(port,token){nsdRegister(port||8081,'',token||'','recv');}
@@ -1575,8 +1624,8 @@ function startNative(file){
     pairedSave(m);
   }
   function pairedKnown(id){return !!(id&&pairedLoad()[id]);}
-  function nsdUnregister(){var Nsd=getNsd();if(!Nsd)return;Nsd.unregister().catch(function(){});}
-  function nsdStartDiscovery(){var Nsd=getNsd();if(!Nsd){startDiscoverFallback();return;}var list=$('disc-list');list.innerHTML='<div class="disc-empty">📡 กำลังค้นหาอุปกรณ์ใกล้เคียง...</div>';setBadge('Scanning');var found={};Nsd.addListener('serviceFound',function(data){if(data.event==='lost'){delete found[data.serviceName];renderDiscovered(found);return;}found[data.serviceName]={name:data.deviceName||data.serviceName,file:data.fileName||'—',url:data.url,ip:data.ip};renderDiscovered(found);setBadge(Object.keys(found).length+' found',true);});Nsd.startDiscovery().catch(function(){startDiscoverFallback();});}
+  function nsdUnregister(){var Nsd=getNsd();if(!Nsd)return;window._nsdRole='';Nsd.unregister().catch(function(){});}
+  function nsdStartDiscovery(){var Nsd=getNsd();if(!Nsd){startDiscoverFallback();return;}var list=$('disc-list');list.innerHTML='<div class="disc-empty">📡 กำลังค้นหาอุปกรณ์ใกล้เคียง...</div>';setBadge('Scanning');var found={};Nsd.addListener('serviceFound',function(data){if(data.role&&data.role!=='send')return;if(data.event==='lost'){delete found[data.serviceName];renderDiscovered(found);return;}found[data.serviceName]={name:data.deviceName||data.serviceName,file:data.fileName||'—',url:data.url,ip:data.ip};renderDiscovered(found);setBadge(Object.keys(found).length+' found',true);});Nsd.startDiscovery().catch(function(){startDiscoverFallback();});}
   function nsdStopDiscovery(){var Nsd=getNsd();if(Nsd)Nsd.stopDiscovery().catch(function(){});try{Nsd&&Nsd.removeAllListeners('serviceFound');}catch(e){}}
 
   /* ===== One-tap send (no QR) =====
@@ -1591,12 +1640,17 @@ function startNative(file){
     Nsd.addListener('serviceFound',function(d){
       if(!d)return;
       if(d.event==='lost'){delete _nearby[d.serviceName];renderNearby();return;}
-      if(d.role!=='recv')return;                 // senders are not push targets
+      // Either on its Receive screen (push straight away) or open to being asked.
+      if(d.role!=='recv'&&!d.askPort){
+        if(_nearby[d.serviceName]){delete _nearby[d.serviceName];renderNearby();}
+        return;
+      }
       if(d.ip&&d.ip===window._lastServerIP)return; // don't offer to send to ourselves
-      _nearby[d.serviceName]={name:d.deviceName||d.serviceName,url:d.url,ip:d.ip,deviceId:d.deviceId||''};
+      _nearby[d.serviceName]={name:d.deviceName||d.serviceName,url:d.role==='recv'?d.url:'http://'+d.ip+':'+d.askPort,ip:d.ip,deviceId:d.deviceId||'',ask:d.role!=='recv'};
       renderNearby();
     });
     Nsd.startDiscovery().catch(function(){});
+    if(window.GFTapUI)window.GFTapUI.refresh();
   }
   // The QR tab only means something while a transfer is live; showing it
   // permanently made it look like a third way to send.
@@ -1608,6 +1662,7 @@ function startNative(file){
     var card=$('nearby-card'),list=$('nearby-list');
     if(!card||!list)return;
     var keys=Object.keys(_nearby);
+    var hint=$('nearby-empty');if(hint&&isNative()&&adPlatform()==='android')hint.style.display=keys.length?'none':'';
     if(!keys.length){card.style.display='none';list.innerHTML='';return;}
     // Devices you've sent to before come first -- usually your own PC or phone.
     keys.sort(function(a,b){return (pairedKnown(_nearby[b].deviceId)?1:0)-(pairedKnown(_nearby[a].deviceId)?1:0);});
@@ -1619,9 +1674,12 @@ function startNative(file){
       row.className='nb-row';
       var known=pairedKnown(d.deviceId);
       row.innerHTML='<div class="nb-av">📲</div><div style="flex:1;min-width:0">'
-        +'<div class="nb-nm">'+(d.name||'—')+(known?' <span class="nb-star">★ เคยส่ง</span>':'')+'</div>'
-        +'<div class="nb-inf">'+(d.ip||'')+'</div></div>'
+        +'<div class="nb-nm"><span></span>'+(known?' <span class="nb-star">★ เคยส่ง</span>':'')+'</div>'
+        +'<div class="nb-inf"></div></div>'
         +'<span class="nb-go">ส่ง ›</span>';
+      // The name is whatever the other device announced: text only, never HTML.
+      row.querySelector('.nb-nm span').textContent=d.name||'—';
+      row.querySelector('.nb-inf').textContent=d.ip||'';
       row.addEventListener('click',function(){sendDirectTo(d);});
       list.appendChild(row);
     });
@@ -1629,40 +1687,49 @@ function startNative(file){
   function sendDirectTo(dev){
     if(_nearbySending){toast('กำลังส่งอยู่');return;}
     var FS=getPlugin();
-    var uri=window._lastSavedUri,meta=window._lastServerFile;
-    if(!FS||!FS.uploadFile||!uri||!meta){toast('ส่งตรงไม่ได้ — ใช้ QR แทน');return;}
+    var meta=window._lastServerFile,files=window._gfSendList;
+    if(!files||!files.length)files=window._lastSavedUri&&meta?[{uri:window._lastSavedUri,name:meta.name,size:meta.size,mimeType:meta.type||meta.mimeType}]:[];
+    if(!FS||!FS.uploadFile||!files.length||!meta){toast('ส่งตรงไม่ได้ — ใช้ QR แทน');return;}
     _nearbySending=true;
-    if(window.GFDiag)window.GFDiag.log('direct.send.start',{ip:dev.ip||'',fileName:meta.name||''});
-    setConnStatus('checking','กำลังส่งไปที่ '+(dev.name||'อีกเครื่อง')+'…','');
-    showXbar(meta.name,fileEmoji(meta.name),meta.size);
-    var prog=null;
+    var who=dev.name||'อีกเครื่อง',i=0,prog=null,ready;
+    if(window.GFDiag)window.GFDiag.log('direct.send.start',{ip:dev.ip||'',fileName:meta.name||'',files:files.length,ask:!!dev.ask});
     try{prog=FS.addListener('uploadProgress',function(p){
       var pct=(p&&p.pct)||0;
-      if(pct>=0){$('xbar-pct').textContent=pct+'%';$('xbar-fill').style.width=pct+'%';setProgress('กำลังส่ง '+pct+'%',pct);}
+      if(pct>=0){pct=Math.floor((i+pct/100)/files.length*100);$('xbar-pct').textContent=pct+'%';$('xbar-fill').style.width=pct+'%';setProgress('กำลังส่ง '+pct+'%',pct);}
     });}catch(e){}
-    FS.uploadFile({uri:uri,url:dev.url,fileName:meta.name,mimeType:meta.type||meta.mimeType||'application/octet-stream',size:meta.size})
+    if(dev.ask){setConnStatus('checking','รออีกเครื่องกดรับไฟล์…',who);ready=window.gfAskToSend(dev,files);}
+    else ready=Promise.resolve(dev.url);
+    ready.then(function(url){
+        setConnStatus('checking','กำลังส่งไปที่ '+who+'…','');
+        showXbar(meta.name,fileEmoji(meta.name),meta.size);
+        return (function next(){
+          if(i>=files.length)return;
+          var f=files[i],size=+f.size;
+          return FS.uploadFile({uri:f.uri,url:url,fileName:f.name||'file',mimeType:f.mimeType||'application/octet-stream',size:size>0?size:-1}).then(function(){i++;return next();});
+        })();
+      })
       .then(function(){
-        _nearbySending=false;
         pairedRemember(dev);
         if(window.GFDiag)window.GFDiag.log('direct.send.ok',{ip:dev.ip||'',fileName:meta.name||''});
         setConnStatus('live','ส่งสำเร็จ ✓',(dev.name||'')+' ได้รับไฟล์แล้ว');
         hideXbar();
-        toast('✅ ส่งถึง '+(dev.name||'อีกเครื่อง'));
+        toast('✅ ส่งถึง '+who);
         celebrate('downloaded','Sent!',meta.name||'');
       })
       .catch(function(e){
-        _nearbySending=false;
-        var msg=(e&&(e.message||e.errorMessage))||String(e);
+        var msg=(e&&(e.message||e.errorMessage))||String(e),why=e&&e.offer;
         if(window.GFDiag)window.GFDiag.error('direct.send.failed',{ip:dev.ip||'',err:msg});
         hideXbar();
-        setConnStatus('bad','ส่งตรงไม่สำเร็จ','ให้อีกเครื่องสแกน QR แทน');
-        toast('❌ ส่งตรงไม่สำเร็จ — ใช้ QR แทนได้');
+        if(why==='declined')setConnStatus('bad','อีกเครื่องไม่ได้กดรับไฟล์','แตะชื่อเครื่องเพื่อส่งใหม่ได้');
+        else if(why==='busy')setConnStatus('bad','อีกเครื่องกำลังรับไฟล์อยู่','รอสักครู่แล้วลองใหม่');
+        else if(why==='off')setConnStatus('bad','อีกเครื่องไม่ได้เปิดแอปอยู่','เปิด goodfile ที่อีกเครื่อง แล้วลองใหม่');
+        else{setConnStatus('bad','ส่งตรงไม่สำเร็จ','ให้อีกเครื่องสแกน QR แทน');toast('❌ ส่งตรงไม่สำเร็จ — ใช้ QR แทนได้');}
       })
-      .then(function(){try{if(prog&&prog.remove)prog.remove();}catch(e){}});
+      .then(function(){_nearbySending=false;Promise.resolve(prog).then(function(h){if(h&&h.remove)h.remove();}).catch(function(){});});
   }
   function renderDiscovered(found){var list=$('disc-list');var keys=Object.keys(found);if(!keys.length){list.innerHTML='<div class="disc-empty">📡 กำลังค้นหา...</div>';return;}list.innerHTML='';keys.forEach(function(k){var d=found[k];var row=document.createElement('div');row.className='disc-row';row.innerHTML='<div class="disc-av">📱</div><div style="flex:1"><div class="disc-nm">'+(d.name||'—')+'</div><div class="disc-inf">'+(d.file||'—')+' · '+(d.ip||'')+'</div></div><span class="disc-arr">›</span>';row.addEventListener('click',function(){scannedURL=d.url;$('scan-url').textContent=d.url;$('scan-result').classList.add('on');clipShowRecvCard();toast('แตะ Download เพื่อรับไฟล์');});list.appendChild(row);});}
   function startDiscoverFallback(){var list=$('disc-list');list.innerHTML='<div class="disc-empty">🔍 สแกน IP...</div>';subnetPrefix(function(prefix){var found=[],done=0,total=254;for(var i=1;i<=254;i++){(function(ip){var url='http://'+prefix+ip+':8080/api/ping',ctrl=null,timer=null;try{ctrl=new AbortController();timer=setTimeout(function(){ctrl.abort();},900);}catch(e){}fetch(url,ctrl?{signal:ctrl.signal}:{}).then(function(r){return r.json();}).then(function(d){if(timer)clearTimeout(timer);if(d&&d.app==='goodfile'){found.push({name:d.device||(prefix+ip),file:d.fileName||'?',url:'http://'+prefix+ip+':8080/download',ip:prefix+ip});var obj={};found.forEach(function(f,idx){obj[idx]=f;});renderDiscovered(obj);}}).catch(function(){if(timer)clearTimeout(timer);}).finally(function(){done++;if(done===total)setBadge(found.length?found.length+' found':'Ready');});})(i);}});}
-  function getDeviceName(){var ua=navigator.userAgent||'';var m=ua.match(/Android [0-9.]+; ([^)]+)\)/);return(m&&m[1])?m[1].split(';')[0].trim():'Android';}
+  function getDeviceName(){if(window._gfModel)return window._gfModel;var ua=navigator.userAgent||'';var m=ua.match(/Android [0-9.]+; ([^)]+)\)/);return(m&&m[1])?m[1].split(';')[0].replace(/ Build\/.*/,'').trim():'Android';}
 
   var _clipText='';
   function clipPaste(){
@@ -1701,10 +1768,16 @@ function startNative(file){
     $('btn-hs-stop').style.display='none';
   }
   function getHotspot(){return window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Hotspot;}
-  function hsStart(){if(_isIOS){configureHotspotUI();return;}var Hs=getHotspot();if(!Hs){toast('❌ HotspotPlugin ไม่พบ');return;}var btn=$('btn-hs-start');btn.disabled=true;btn.textContent='⏳ กำลังเปิด...';Hs.start().then(function(res){hsOnActive(res);}).catch(function(e){btn.disabled=false;btn.textContent='⚡ Start Hotspot';toast('❌ '+(e.message||'เปิด Hotspot ไม่ได้'));});try{Hs.addListener('hotspotChanged',function(ev){if(ev.event==='stopped')hsOnStopped();});}catch(e){}}
-  function hsOnActive(res){var ssid=res.ssid||'goodfile_hotspot',pass=res.pass||'',ip=res.ip||'192.168.49.1';$('hs-dot').classList.add('on');$('hs-status-txt').textContent='เปิดอยู่';$('hs-card').classList.add('active');$('hs-info').style.display='';$('hs-ssid').textContent=ssid;$('hs-pass').textContent=pass||'(ไม่มีรหัส)';$('hs-ip').textContent=ip;$('btn-hs-start').style.display='none';$('btn-hs-stop').style.display='';var wifiQr='WIFI:T:WPA;S:'+ssid+';P:'+pass+';;';var qrWrap=$('hs-qr-wrap'),qrDiv=$('hs-qr');qrDiv.innerHTML='';qrWrap.style.display='';function makeHsQR(a){a=a||0;if(window.QRCode){try{new QRCode(qrDiv,{text:wifiQr,width:200,height:200,colorDark:'#000',colorLight:'#fff',correctLevel:0});}catch(e){qrDiv.textContent=ssid;}}else if(a<20){setTimeout(function(){makeHsQR(a+1);},300);}}makeHsQR();toast('📡 Hotspot เปิดแล้ว! ให้ฝั่งรับต่อ WiFi: '+ssid);}
-  function hsStop(){var Hs=getHotspot();if(Hs)Hs.stop().catch(function(){});hsOnStopped();}
-  function hsOnStopped(){$('hs-dot').classList.remove('on');$('hs-status-txt').textContent='ปิดอยู่';$('hs-card').classList.remove('active');$('hs-info').style.display='none';$('hs-qr-wrap').style.display='none';$('hs-qr').innerHTML='';$('btn-hs-start').style.display='';$('btn-hs-start').disabled=false;$('btn-hs-start').textContent='⚡ Start Hotspot';$('btn-hs-stop').style.display='none';toast('Hotspot ปิดแล้ว');}
+  function hsStart(){if(_isIOS){configureHotspotUI();return;}var Hs=getHotspot();if(!Hs){toast('❌ HotspotPlugin ไม่พบ');return;}hsWatch(Hs);var btn=$('btn-hs-start');btn.disabled=true;btn.textContent='⏳ กำลังเปิด...';Hs.start().then(function(res){hsOnActive(res);}).catch(function(e){btn.disabled=false;btn.textContent='⚡ Start Hotspot';toast('❌ '+(e.message||'เปิด Hotspot ไม่ได้'));});}
+  // The system can end the hotspot on its own (Wi-Fi toggled, tethering started).
+  var _hsWatching=false;
+  function hsWatch(Hs){if(_hsWatching)return;_hsWatching=true;try{Hs.addListener('hotspotChanged',function(ev){if(ev.event==='stopped')hsOnStopped();});}catch(e){}}
+  // Our address just changed: refresh a QR that is already on screen.
+  function hsRefreshAddress(){onNetworkChanged();}
+  function wifiQrEscape(v){return String(v).replace(/([\\;,:"])/g,'\\$1');}
+  function hsOnActive(res){var ssid=res.ssid||'goodfile_hotspot',pass=res.pass||'',ip=res.ip||'192.168.49.1';$('hs-dot').classList.add('on');$('hs-status-txt').textContent='เปิดอยู่';$('hs-card').classList.add('active');$('hs-info').style.display='';$('hs-ssid').textContent=ssid;$('hs-pass').textContent=pass||'(ไม่มีรหัส)';$('hs-ip').textContent=ip;$('btn-hs-start').style.display='none';$('btn-hs-stop').style.display='';var wifiQr='WIFI:T:'+(pass?'WPA':'nopass')+';S:'+wifiQrEscape(ssid)+';P:'+wifiQrEscape(pass)+';;';var qrWrap=$('hs-qr-wrap'),qrDiv=$('hs-qr');qrDiv.innerHTML='';qrWrap.style.display='';function makeHsQR(a){a=a||0;if(window.QRCode){try{new QRCode(qrDiv,{text:wifiQr,width:200,height:200,colorDark:'#000',colorLight:'#fff',correctLevel:0});}catch(e){qrDiv.textContent=ssid;}}else if(a<20){setTimeout(function(){makeHsQR(a+1);},300);}}makeHsQR();toast('📡 Hotspot เปิดแล้ว! ให้ฝั่งรับต่อ WiFi: '+ssid);hsRefreshAddress();}
+  function hsStop(){var Hs=getHotspot();if(!Hs){hsOnStopped();return;}Hs.stop().catch(function(){}).then(hsOnStopped);}
+  function hsOnStopped(){$('hs-dot').classList.remove('on');$('hs-status-txt').textContent='ปิดอยู่';$('hs-card').classList.remove('active');$('hs-info').style.display='none';$('hs-qr-wrap').style.display='none';$('hs-qr').innerHTML='';$('btn-hs-start').style.display='';$('btn-hs-start').disabled=false;$('btn-hs-start').textContent='⚡ Start Hotspot';$('btn-hs-stop').style.display='none';toast('Hotspot ปิดแล้ว');hsRefreshAddress();}
 
   var _linkExpireMin=0,_linkMaxDL=0,_linkDLCount=0,_linkExpireTimer=null,_linkStartTime=0;
   function linkShow(){if(!srvURL)return;var card=$('link-card');if(!card)return;card.classList.add('on');$('link-url-box').textContent=srvURL;_linkDLCount=0;$('link-dl-count').textContent='0 downloads';linkUpdateSettings();}
@@ -1734,6 +1807,10 @@ function startNative(file){
     });
   };
 
+  // The 4-digit PC code is hidden in the phone apps for this version; the desktop app keeps it.
+  // To bring it back on phones, set this to true.
+  window.gfPcPairing=!!window.electronAPI;
+  if(window.gfPcPairing){$('recv-pair-card').style.display='block';$('recv-pair-or').style.display='flex';}
   var PAIRING_SERVICE_URL='https://goodfile-pair.maew0009.workers.dev';
   var _sendPairCode='',_sendPairOwnerSecret='',_sendPairUrl='',_sendPairExpiryTimer=null,_sendPairPollTimer=null;
   function sendPairMessage(code,note,expiry){
@@ -1756,6 +1833,7 @@ function startNative(file){
   function sendPairRegister(downloadUrl,force){
     if(!sendPairIsAndroid()||!/^http:\/\/(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(downloadUrl||''))return;
     if(!force&&_sendPairUrl===downloadUrl&&_sendPairCode)return;
+    if(!window.gfPcPairing)return;
     sendPairReset(true);_sendPairUrl=downloadUrl;sendPairMessage('----','กำลังสร้างรหัสสำหรับ PC...','');
     fetch(PAIRING_SERVICE_URL+'/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({downloadUrl:downloadUrl})})
       .then(function(response){return response.json().then(function(data){if(!response.ok)throw new Error(data.error||('HTTP '+response.status));return data;});})
@@ -1890,6 +1968,16 @@ function startNative(file){
       });
     });
   }
+  // The Receive screen's own link: rebuild only if the address on show is now wrong,
+  // because rebuilding also replaces the pairing code.
+  function recvRefreshAddress(){
+    var recv=$('s-recv'),FS=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.FileServer;
+    if(!_recvURL||!recv||!recv.classList.contains('on')||!FS||!FS.getIP)return;
+    FS.getIP().then(function(res){
+      var ip=res&&res.ip;
+      if(ip&&ip!=='127.0.0.1'&&_recvURL.indexOf('://'+ip+':')<0)recvBuildQR();
+    }).catch(function(){});
+  }
   // Network changed (WiFi<->data, or hopped to a different WiFi): the IP we
   // handed out earlier may now be stale/unreachable, so refresh it and, if
   // we're actively serving a file, rewrite the QR to the new address instead
@@ -1897,6 +1985,8 @@ function startNative(file){
   function onNetworkChanged(){
     if(window.GFDiag)window.GFDiag.log('net.changed',{serving:!!srvURL});
     window.deviceIP=null;
+    if(window.gfForgetIP)window.gfForgetIP();
+    recvRefreshAddress();
     if(!srvURL)return;
     var FS=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.FileServer;
     if(FS&&FS.getIP){
@@ -1992,6 +2082,7 @@ function startNative(file){
     if(expiryEl)expiryEl.textContent=expiry||'';
   }
   function pairRegister(uploadUrl){
+    if(!window.gfPcPairing)return;
     pairMessage('----','กำลังสร้างรหัส 4 ตัว...','');
     fetch(PAIRING_SERVICE_URL+'/api/pair',{
       method:'POST',
@@ -2042,9 +2133,11 @@ function startNative(file){
       var size=data.size||data.fileSize||data.length||0;
       var path=data.filePath||data.path||data.uri||data.fileUri||data.url||data.location||data.absolutePath||'';
       if(!path){console.warn('⚠️ No path in fileReceived');toast('⚠️ Plugin ไม่ส่ง path กลับมา');}
-      celebrate('receive','รับไฟล์สำเร็จ!',name+(size ? ' • '+fmt(size) : ''));
+      if(!data.offer)celebrate('receive','รับไฟล์สำเร็จ!',name+(size ? ' • '+fmt(size) : ''));
+      if(!data.offer)playReceiveBell();
       histAdd({type:'recv',name:name,size:size,ip:'WiFi Upload'});
-      if(typeof launchConfetti==='function')launchConfetti();
+      if(!data.offer&&typeof launchConfetti==='function')launchConfetti();
+      if(data.offer){recvShowFile(name,size,path);return;}
       var st2=$('recv-qr-status');if(st2)st2.textContent='รับแล้ว';
       pairMessage('✓','รับไฟล์สำเร็จ','กดสร้างรหัสใหม่เพื่อรับไฟล์ถัดไป');
       pairReset(false);
@@ -2057,6 +2150,7 @@ function startNative(file){
     window.electronAPI.onFileReceived(function(data){
       data=data||{};var name=data.fileName||'received_file',size=data.size||0,path=data.path||'';
       celebrate('receive','รับไฟล์สำเร็จ!',name+(size ? ' • '+fmt(size) : ''));
+      playReceiveBell();
       histAdd({type:'recv',name:name,size:size,ip:'WiFi Upload'});
       if(typeof launchConfetti==='function')launchConfetti();
       var st2=$('recv-qr-status');if(st2)st2.textContent='รับแล้ว';
@@ -2068,6 +2162,7 @@ function startNative(file){
   function recvBuildQR(){
     var box=$('recv-qr-box'),urlEl=$('recv-qr-url'),status=$('recv-qr-status');
     if(!box)return;
+    window._gfRecvReady=false;
     pairReset(true);
     pairMessage('----','กำลังเปิดเครื่องรับไฟล์...','');
     if(_isIOS){
@@ -2103,19 +2198,24 @@ function startNative(file){
         return;
       }
       if(status)status.textContent='กำลังเปิด';
+      window._recvSrvUp=true;
       FileServer.startReceiveServer({port:port}).then(function(result){
         var url=result&&result.url?result.url:('http://'+ip+':'+port+'/upload');
         var receiveToken=result&&result.token?result.token:'';
+        if(result&&result.port)port=window._recvPort=result.port;
         _recvURL=url;
         if(urlEl)urlEl.textContent=url;
         renderReceiveQR(box,url);
         if(status)status.textContent='รอรับ';
         toast('📥 พร้อมรับไฟล์');
         nsdRegisterReceiver(port,receiveToken);
+        window._gfRecvReady=true;
+        if(window.GFTapUI)window.GFTapUI.refresh();
         pairRegister(url);
         bindReceiveListener(FileServer);
         if(window.GFDiag)window.GFDiag.log('recv.advertised',{port:port});
       }).catch(function(error){
+        window._recvSrvUp=false;
         console.warn('startReceiveServer:',error);
         if(status)status.textContent='พอร์ตไม่ขึ้น';
         pairMessage('----','เปิดพอร์ตรับไฟล์ไม่ได้','');
@@ -2260,16 +2360,31 @@ function startNative(file){
 
   function recvOpenFile(path,name){
     _lastRecvPath=path||_lastRecvPath;_lastRecvName=name||_lastRecvName;
-    var fp=(path||_lastRecvPath||'').replace(/^file:\/\//,'');
+    var fp=_lastRecvPath||'',nm=_lastRecvName||'';
     if(!fp){toast('⚠️ ไม่ทราบตำแหน่งไฟล์ — ลองกดแชร์แทน');return;}
-    var mime=getMimeType(name||_lastRecvName||'');
-    var FO=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.FileOpener;
-    if(FO&&FO.open){
-      toast('⏳ กำลังเปิด...');
-      FO.open({filePath:fp,contentType:mime,openWithDefault:true}).then(function(){toast('✅ เปิดไฟล์แล้ว');}).catch(function(e){var msg=(e&&(e.message||e))||'';console.warn('FileOpener:',msg);toast('เปิดด้วยแอปอื่นไม่ได้ — ลองดูในแอป');recvViewFile();});
-      return;
+    var P=(window.Capacitor&&window.Capacitor.Plugins)||{},opening=null;
+    if(window.electronAPI&&window.electronAPI.openReceivedFile)opening=window.electronAPI.openReceivedFile(fp);
+    else if(P.OpenFile&&adPlatform()==='android')opening=P.OpenFile.open({path:fp,name:nm});
+    else if(P.FileOpener&&P.FileOpener.open){
+      // iOS works the type out from the extension when we don't know it. It decodes the path if it
+      // looks encoded, so a raw path has to be encoded first ("100%.pdf").
+      var mime=getMimeType(nm);
+      if(fp.indexOf('file://')!==0)fp='file://'+encodeURI(fp).replace(/#/g,'%23').replace(/\?/g,'%3F');
+      opening=P.FileOpener.open({filePath:fp,contentType:mime==='application/octet-stream'?'':mime,openWithDefault:true});
     }
-    recvViewFile();
+    if(!opening){recvViewFile();return;}
+    toast('⏳ กำลังเปิด...');
+    opening.then(function(res){
+      var how=res&&res.how;
+      if(how==='downloads')toast('📦 บันทึก APK ไว้ใน Downloads/goodfile แล้ว — แตะไฟล์เพื่อติดตั้ง');
+      else if(how==='folder')toast('📁 เปิดโฟลเดอร์ให้แล้ว — เลือกเปิดไฟล์เองได้จากที่นั่น');
+      else if(how==='chooser')toast('📂 เลือกแอปที่จะใช้เปิดไฟล์');
+      else toast('✅ เปิดไฟล์แล้ว');
+    }).catch(function(e){
+      var msg=(e&&(e.message||e))||'';console.warn('open file:',msg);
+      if(/not found|not exist/i.test(msg)){toast('❌ ไม่พบไฟล์นี้แล้ว — ให้ส่งใหม่อีกครั้ง');return;}
+      toast('เปิดด้วยแอปอื่นไม่ได้ — ลองดูในแอป');recvViewFile();
+    });
   }
   window.recvOpenFile=recvOpenFile;
 
@@ -2339,6 +2454,8 @@ function startNative(file){
     });
     on('settings-close','click',function(){sheet(false);});
     on('settings-back','click',function(){sheet(false);});
+    var bell=$('set-bell');if(bell)bell.checked=bellOn();
+    on('set-bell','change',function(){try{localStorage.setItem('gf_bell',this.checked?'on':'off');}catch(e){}if(this.checked){_bellLast=0;playReceiveBell();}});
     on('set-light','change',function(){applyTheme(this.checked?'light':'dark');try{localStorage.setItem('theme',this.checked?'light':'dark');}catch(e){}});
     on('btn-pick-folder','click',function(){sheet(false);$('in-folder').click();});
     on('btn-report','click',function(){gfShareDiagnostics();});
@@ -2404,6 +2521,8 @@ function startNative(file){
     on('btn-dl','click',downloadScanned);
     on('btn-dl-cancel','click',cancelActiveDownload);
     on('btn-dl-resume','click',resumeActiveDownload);
+    on('btn-dl-open','click',function(){if(_lastDownload)recvOpenFile(_lastDownload.uri,_lastDownload.name);});
+    on('pr4-open-btn','click',function(){if(window._p2pSavedUri)recvOpenFile(window._p2pSavedUri,_p2pSavedName);});
     on('btn-dl-browser','click',openInBrowser);
     on('btn-open-url','click',openURL);
     on('in-qr-scan','change',function(){var f=this.files[0];this.value='';if(f)decodeQRFromFile(f,function(url){if(!url.startsWith('http')){toast('❌ QR ไม่ใช่ URL');return;}scannedURL=url;$('scan-url').textContent=url;$('scan-result').classList.add('on');clipShowRecvCard();toast('✅ สแกนสำเร็จ');});});
@@ -2427,7 +2546,7 @@ function startNative(file){
       try{
         DL.addListener('downloadStarted',function(d){var l=$('dl-prog-lbl');if(l)l.textContent=(d.resumedBytes>0?'ดาวน์โหลดต่อจาก '+fmt(d.resumedBytes):'เริ่มรับไฟล์แล้ว');});
         DL.addListener('downloadProgress',function(d){var fill=$('dl-prog-fill'),lbl=$('dl-prog-lbl'),p=d.progress||0;if(fill&&p>=0)fill.style.width=p+'%';if(lbl)lbl.textContent=(p>=0?p+'% · ':'')+fmt(d.bytes||0)+(d.total>0?' / '+fmt(d.total):'')+(d.speed>0?' · '+fmtSpd(d.speed):'')+(d.eta>=0?' · เหลือ '+d.eta+' วินาที':'');});
-        DL.addListener('downloadComplete',function(d){var fill=$('dl-prog-fill'),lbl=$('dl-prog-lbl'),cancel=$('btn-dl-cancel'),resume=$('btn-dl-resume');if(fill)fill.style.width='100%';if(lbl)lbl.textContent='100% · บันทึกสำเร็จ';if(cancel)cancel.style.display='none';if(resume)resume.style.display='none';setBadge('Done');toast('✅ โหลดสำเร็จ: '+(d.fileName||'ไฟล์'));histAdd({type:'recv',name:d.fileName||'ไฟล์',size:d.size||0,ip:'HTTP'});if(typeof launchConfetti==='function')launchConfetti();});
+        DL.addListener('downloadComplete',function(d){var fill=$('dl-prog-fill'),lbl=$('dl-prog-lbl'),cancel=$('btn-dl-cancel'),resume=$('btn-dl-resume');if(fill)fill.style.width='100%';if(lbl)lbl.textContent='100% · บันทึกสำเร็จ';if(cancel)cancel.style.display='none';if(resume)resume.style.display='none';_lastDownload=d.uri?{uri:d.uri,name:d.fileName||''}:null;var open=$('btn-dl-open');if(open)open.style.display=_lastDownload?'':'none';setBadge('Done');playReceiveBell();toast('✅ โหลดสำเร็จ: '+(d.fileName||'ไฟล์'));histAdd({type:'recv',name:d.fileName||'ไฟล์',size:d.size||0,ip:'HTTP'});if(typeof launchConfetti==='function')launchConfetti();});
         DL.addListener('downloadError',function(d){var lbl=$('dl-prog-lbl'),resume=$('btn-dl-resume'),cancel=$('btn-dl-cancel');if(lbl)lbl.textContent=d.resumable?'หยุดชั่วคราว — กดดาวน์โหลดต่อ':'โหลดล้มเหลว: '+(d.error||'');if(resume)resume.style.display=d.resumable?'':'none';if(cancel)cancel.style.display='none';setBadge('Error');});
         DL.addListener('downloadCancelled',function(){var lbl=$('dl-prog-lbl'),resume=$('btn-dl-resume');if(lbl)lbl.textContent='หยุดแล้ว — กดดาวน์โหลดต่อ';if(resume)resume.style.display='';});
       }catch(e){}
@@ -2506,8 +2625,8 @@ function startNative(file){
     bindEvents();histRender();setBadge('Ready');
     try{initAdBanner();}catch(e){}
     try{initDownloadCelebrate();}catch(e){}
-    if(!window.QRCode){var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';document.head.appendChild(s);}
-    if(!window.jsQR){var s2=document.createElement('script');s2.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';document.head.appendChild(s2);}
+    // Every library ships inside the app: transfers must work with no internet.
+    if(!window.jsQR){var s2=document.createElement('script');s2.src='jsQR.js';document.head.appendChild(s2);}
   }
 
   document.addEventListener('deviceready',function(){startup(true);},false);
@@ -2517,6 +2636,9 @@ function startNative(file){
 <script src="diagnostics.js"></script>
 <script src="qrcode.min.js"></script>
 <script src="goodfile-instant-qr-patch.js"></script>
+<script src="nearby-offer.js"></script>
+<script src="tap-connect.js"></script>
+<script src="tap-connect-ui.js"></script>
 <script src="i18n.js"></script>
 <script>
   (function(){

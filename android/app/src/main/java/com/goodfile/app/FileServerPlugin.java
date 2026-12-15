@@ -14,7 +14,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.util.Base64;
-import android.webkit.MimeTypeMap;
 
 import androidx.activity.result.ActivityResult;
 
@@ -52,10 +51,11 @@ import java.util.concurrent.Executors;
 public class FileServerPlugin extends Plugin {
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private volatile ServerSocket sendServer;
-    private volatile ServerSocket receiveServer;
-    private volatile boolean sendRunning;
-    private volatile boolean receiveRunning;
+    // Static: Android can destroy the activity and build a new one (with a new plugin)
+    // in the same process. The new plugin must be able to close the old one's ports.
+    private static volatile ServerSocket sendServer;
+    private static volatile ServerSocket receiveServer;
+    private volatile ServerSocket ownReceiveServer;
     private String fileUri;
     private String fileName;
     private String mimeType;
@@ -229,27 +229,25 @@ public class FileServerPlugin extends Plugin {
         token = callerToken(call);
         final String tok = token;
         pool.execute(() -> {
+            final ServerSocket server;
             try {
-                sendServer = new ServerSocket(port);
-                sendRunning = true;
-                main.post(() -> TransferService.start(getContext(), fileName));
-                String ip = getLocalIp();
-                JSObject ret = new JSObject();
-                // QR scanners open a browser-friendly landing page. The actual
-                // file endpoint remains /download for backward compatibility.
-                ret.put("url", "http://" + ip + ":" + port + "/?t=" + tok);
-                ret.put("ip", ip);
-                ret.put("token", tok);
-                main.post(() -> call.resolve(ret));
-                while (sendRunning) {
-                    Socket socket = sendServer.accept();
-                    pool.execute(() -> handleSendClient(socket));
-                }
+                server = openPort(port);
             } catch (Exception e) {
-                if (sendRunning) {
-                    main.post(() -> call.reject("Server error: " + e.getMessage()));
-                }
+                // Always answer, or the screen waits forever.
+                main.post(() -> call.reject("Server error: " + e.getMessage()));
+                return;
             }
+            sendServer = server;
+            main.post(() -> TransferService.start(getContext(), fileName));
+            String ip = getLocalIp();
+            JSObject ret = new JSObject();
+            // QR scanners open a browser-friendly landing page. The actual
+            // file endpoint remains /download for backward compatibility.
+            ret.put("url", "http://" + ip + ":" + server.getLocalPort() + "/?t=" + tok);
+            ret.put("ip", ip);
+            ret.put("token", tok);
+            main.post(() -> call.resolve(ret));
+            acceptUntilClosed(server, this::handleSendClient);
         });
     }
 
@@ -272,25 +270,23 @@ public class FileServerPlugin extends Plugin {
         token = callerToken(call);
         final String tok = token;
         pool.execute(() -> {
+            final ServerSocket server;
             try {
-                sendServer = new ServerSocket(port);
-                sendRunning = true;
-                main.post(() -> TransferService.start(getContext(), fileName));
-                String ip = getLocalIp();
-                JSObject ret = new JSObject();
-                ret.put("url", "http://" + ip + ":" + port + "/?t=" + tok);
-                ret.put("ip", ip);
-                ret.put("token", tok);
-                main.post(() -> call.resolve(ret));
-                while (sendRunning) {
-                    Socket socket = sendServer.accept();
-                    pool.execute(() -> handleSendClient(socket));
-                }
+                server = openPort(port);
             } catch (Exception e) {
-                if (sendRunning) {
-                    main.post(() -> call.reject("Gallery server error: " + e.getMessage()));
-                }
+                // Always answer, or the screen waits forever.
+                main.post(() -> call.reject("Gallery server error: " + e.getMessage()));
+                return;
             }
+            sendServer = server;
+            main.post(() -> TransferService.start(getContext(), fileName));
+            String ip = getLocalIp();
+            JSObject ret = new JSObject();
+            ret.put("url", "http://" + ip + ":" + server.getLocalPort() + "/?t=" + tok);
+            ret.put("ip", ip);
+            ret.put("token", tok);
+            main.post(() -> call.resolve(ret));
+            acceptUntilClosed(server, this::handleSendClient);
         });
     }
 
@@ -310,24 +306,24 @@ public class FileServerPlugin extends Plugin {
         receiveToken = requestedToken == null || requestedToken.isEmpty() ? genReceiveToken() : requestedToken;
         final String activeReceiveToken = receiveToken;
         pool.execute(() -> {
+            final ServerSocket server;
             try {
-                receiveServer = new ServerSocket(port);
-                receiveRunning = true;
-                JSObject ret = new JSObject();
-                ret.put("ok", true);
-                ret.put("ip", getLocalIp());
-                ret.put("url", "http://" + getLocalIp() + ":" + port + "/upload?t=" + activeReceiveToken);
-                ret.put("token", activeReceiveToken);
-                main.post(() -> call.resolve(ret));
-                while (receiveRunning) {
-                    Socket socket = receiveServer.accept();
-                    pool.execute(() -> handleReceiveClient(socket));
-                }
+                server = openPort(port);
             } catch (Exception e) {
-                if (receiveRunning) {
-                    main.post(() -> call.reject("Receive server error: " + e.getMessage()));
-                }
+                // Always answer, or the screen waits forever.
+                main.post(() -> call.reject("Receive server error: " + e.getMessage()));
+                return;
             }
+            receiveServer = server;
+            ownReceiveServer = server;
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("ip", getLocalIp());
+            ret.put("url", "http://" + getLocalIp() + ":" + server.getLocalPort() + "/upload?t=" + activeReceiveToken);
+            ret.put("token", activeReceiveToken);
+            ret.put("port", server.getLocalPort());
+            main.post(() -> call.resolve(ret));
+            acceptUntilClosed(server, this::handleReceiveClient);
         });
     }
 
@@ -555,7 +551,16 @@ public class FileServerPlugin extends Plugin {
                 writeResponse(s.getOutputStream(), "200 OK", "application/json", body.toString().getBytes(StandardCharsets.UTF_8), null);
                 return;
             }
-            if (!receiveTokenOk(req.path)) {
+            if (req.path.startsWith("/api/tap/")) {
+                handleTapRelay(s, req);
+                return;
+            }
+            if (req.path.startsWith("/api/offer")) {
+                handleOffer(s, req);
+                return;
+            }
+            final String offerId = "POST".equals(req.method) ? useOfferToken(queryParam(req.path, "t")) : null;
+            if (offerId == null && !receiveTokenOk(req.path)) {
                 writeResponse(s.getOutputStream(), "401 Unauthorized", "text/plain; charset=utf-8",
                         "Invalid or expired upload link".getBytes(StandardCharsets.UTF_8),
                         "Cache-Control: no-store\r\n");
@@ -573,10 +578,25 @@ public class FileServerPlugin extends Plugin {
             }
             String name = safeName(queryParam(req.path, "name"));
             if (name.isEmpty()) name = "goodfile_" + System.currentTimeMillis();
-            File out = new File(getContext().getCacheDir(), name);
+            File out;
+            synchronized (this) {   // two uploads with the same name must not share a file
+                out = DownloaderPlugin.uniqueFile(getContext().getCacheDir(), name);
+                out.createNewFile();
+            }
+            name = out.getName();
+            boolean complete = false;
             try (FileOutputStream fos = new FileOutputStream(out)) {
-                if (req.bodyPrefix.length > 0) fos.write(req.bodyPrefix);
-                copy(req.input, fos, req.contentLength - req.bodyPrefix.length);
+                copy(req.input, fos, req.contentLength, offerId);
+                complete = true;
+            } catch (IOException ignored) {
+            }
+            if (!complete || out.length() != req.contentLength) {
+                out.delete();   // the sender went away: never present half a file as received
+                JSObject failed = new JSObject();
+                failed.put("fileName", name);
+                if (offerId != null) failed.put("offer", offerId);
+                main.post(() -> notifyListeners("receiveFailed", failed));
+                return;
             }
             JSObject event = new JSObject();
             event.put("fileName", name);
@@ -584,6 +604,7 @@ public class FileServerPlugin extends Plugin {
             event.put("size", out.length());
             event.put("path", out.getAbsolutePath());
             event.put("uri", Uri.fromFile(out).toString());
+            if (offerId != null) event.put("offer", offerId);
             main.post(() -> notifyListeners("fileReceived", event));
             JSObject body = new JSObject();
             body.put("ok", true);
@@ -894,6 +915,7 @@ public class FileServerPlugin extends Plugin {
         String[] first = lines.length > 0 ? lines[0].split(" ") : new String[]{"GET", "/"};
         long len = 0;
         String range = null;
+        boolean fromApp = false;
         for (String line : lines) {
             int idx = line.indexOf(':');
             if (idx <= 0) continue;
@@ -903,12 +925,14 @@ public class FileServerPlugin extends Plugin {
                 try { len = Long.parseLong(value); } catch (Exception ignored) {}
             } else if ("range".equals(key)) {
                 range = value;
+            } else if ("x-goodfile".equals(key)) {
+                fromApp = true;
             }
         }
         HttpRequest req = new HttpRequest();
         req.method = first.length > 0 ? first[0] : "GET";
         req.path = first.length > 1 ? first[1] : "/";
-        req.contentLength = len; req.range = range; req.input = raw; req.bodyPrefix = new byte[0];
+        req.contentLength = len; req.range = range; req.fromApp = fromApp; req.input = raw; req.bodyPrefix = new byte[0];
         return req;
     }
     private void writeResponse(OutputStream out, String status, String type, byte[] body, String extra) throws IOException {
@@ -943,8 +967,37 @@ public class FileServerPlugin extends Plugin {
         }
     }
 
+    /** The usual port, or a nearby one when another app (or another goodfile) is holding it. */
+    private static ServerSocket openPort(int wanted) throws java.io.IOException {
+        try {
+            return new ServerSocket(wanted);
+        } catch (java.net.BindException taken) {
+            for (int p = wanted + 10; p < wanted + 20; p++) {
+                try { return new ServerSocket(p); } catch (java.net.BindException ignored) {}
+            }
+            throw taken;
+        }
+    }
+
+    private void acceptUntilClosed(ServerSocket server, java.util.function.Consumer<Socket> handler) {
+        try {
+            while (!server.isClosed()) {
+                Socket socket = server.accept();
+                pool.execute(() -> handler.accept(socket));
+            }
+        } catch (Exception ignored) {
+            // Closed by stop*Server(), possibly from a newer plugin instance.
+        }
+    }
+
+    /** Nobody is left to accept or show a file. A running share keeps going until the next one. */
+    @Override
+    protected void handleOnDestroy() {
+        // Only our own: a newer activity may already have opened its server.
+        try { if (ownReceiveServer != null) ownReceiveServer.close(); } catch (Exception ignored) {}
+    }
+
     private void stopSendServer() {
-        sendRunning = false;
         gallery = null;
         token = null;
         seenClients.clear();
@@ -977,8 +1030,261 @@ public class FileServerPlugin extends Plugin {
     }
 
     private boolean receiveTokenOk(String path) {
+        String given = queryParam(path, "t");
         String tk = receiveToken;
-        return tk != null && !tk.isEmpty() && tk.equals(queryParam(path, "t"));
+        if (tk != null && !tk.isEmpty() && tk.equals(given)) return true;
+        // One-time token from a Tap to Connect handshake. Never advertised over
+        // mDNS, handed only to the device that proved it heard the same taps.
+        String tt = tapToken;
+        return tt != null && !tt.isEmpty() && System.currentTimeMillis() < tapTokenExpiry && tt.equals(given);
+    }
+
+    // ── Tap to Connect relay ─────────────────────────────────────
+    // The handshake logic lives in JS (www/tap-connect.js). This server only
+    // carries /api/tap/* requests to it and back, and only while the user has
+    // "wait for a tap" open; otherwise the endpoint does not exist.
+    private volatile boolean tapRelayEnabled;
+    private volatile String tapToken;
+    private volatile long tapTokenExpiry;
+    private final java.util.concurrent.atomic.AtomicLong tapSeq = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.ConcurrentHashMap<String, TapReply> tapPending =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static class TapReply {
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        volatile int status = 503;
+        volatile String body = "{\"state\":\"busy\"}";
+    }
+
+    @PluginMethod
+    public void setTapRelay(PluginCall call) {
+        tapRelayEnabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        if (!tapRelayEnabled) {
+            for (TapReply r : tapPending.values()) r.done.countDown();
+            tapPending.clear();
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void tapRespond(PluginCall call) {
+        TapReply r = tapPending.get(call.getString("id", ""));
+        if (r != null) {
+            r.status = call.getInt("status", 500);
+            r.body = call.getString("body", "{}");
+            r.done.countDown();
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setTapToken(PluginCall call) {
+        String t = call.getString("token", "");
+        long ttl = Math.min(300000L, Math.max(1000L, call.getInt("ttlMs", 120000)));
+        if (t == null || !t.matches("[0-9a-f]{32}")) {
+            call.reject("bad token");
+            return;
+        }
+        tapToken = t;
+        tapTokenExpiry = System.currentTimeMillis() + ttl;
+        call.resolve();
+    }
+
+    /** Debug-only UI (tap detector levels) keys off this; release builds say false. */
+    @PluginMethod
+    public void getBuildInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("debug", (getContext().getApplicationInfo().flags
+                & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0);
+        ret.put("model", android.os.Build.MODEL);
+        call.resolve(ret);
+    }
+
+    // ── "May I send you a file?" ─────────────────────────────────
+    // Another goodfile on the Wi-Fi asks; the user answers; only then is a token issued, good
+    // for the number of files that was announced. One question at a time.
+    private static final int OFFER_WAIT_SECONDS = 35;
+    private static final long OFFER_TOKEN_TTL_MS = 10 * 60 * 1000L;
+
+    private static class Offer {
+        final String id;
+        final int count;
+        final java.util.concurrent.CountDownLatch answered = new java.util.concurrent.CountDownLatch(1);
+        boolean open = true;      // still waiting for the user; guarded by offerLock
+        String token;             // set when accepted
+        int uploadsLeft;
+        long expiry;
+
+        Offer(String id, int count) {
+            this.id = id;
+            this.count = count;
+        }
+    }
+
+    private final Object offerLock = new Object();
+    private boolean offersEnabled;
+    private Offer pendingOffer;
+    private final java.util.Map<String, Offer> acceptedOffers = new java.util.HashMap<>();
+
+    @PluginMethod
+    public void setOffers(PluginCall call) {
+        synchronized (offerLock) {
+            offersEnabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void answerOffer(PluginCall call) {
+        boolean accept = Boolean.TRUE.equals(call.getBoolean("accept", false));
+        synchronized (offerLock) {
+            Offer o = pendingOffer;
+            if (o == null || !o.open || !o.id.equals(call.getString("id", ""))) {
+                call.reject("Offer is no longer open");
+                return;
+            }
+            o.open = false;
+            if (accept) {
+                o.token = genReceiveToken();
+                o.uploadsLeft = o.count;
+                o.expiry = System.currentTimeMillis() + OFFER_TOKEN_TTL_MS;
+                acceptedOffers.put(o.token, o);
+            }
+            o.answered.countDown();
+        }
+        call.resolve();
+    }
+
+    /** Spends one upload of an accepted offer. Returns the offer id, or null if the token is not one. */
+    private String useOfferToken(String given) {
+        synchronized (offerLock) {
+            long now = System.currentTimeMillis();
+            acceptedOffers.values().removeIf(o -> o.uploadsLeft <= 0 || now > o.expiry);
+            Offer o = acceptedOffers.get(given);
+            if (o == null) return null;
+            o.uploadsLeft--;
+            o.expiry = now + 6 * OFFER_TOKEN_TTL_MS;   // the next file starts only after this one ends
+            return o.id;
+        }
+    }
+
+    private void handleOffer(Socket s, HttpRequest req) throws Exception {
+        // The custom header keeps web pages out: a browser may not send it across origins.
+        if (!"POST".equals(req.method) || !req.fromApp || req.contentLength <= 0 || req.contentLength > 4096) {
+            writeJson(s, "400 Bad Request", "{\"state\":\"bad\"}");
+            return;
+        }
+        byte[] raw = new byte[(int) req.contentLength];
+        int off = 0;
+        int n;
+        while (off < raw.length && (n = req.input.read(raw, off, raw.length - off)) != -1) off += n;
+        org.json.JSONObject in;
+        try {
+            in = new org.json.JSONObject(new String(raw, 0, off, StandardCharsets.UTF_8));
+        } catch (org.json.JSONException e) {
+            writeJson(s, "400 Bad Request", "{\"state\":\"bad\"}");
+            return;
+        }
+        Offer offer = new Offer(genReceiveToken(), Math.max(1, Math.min(500, in.optInt("count", 1))));
+        String refusal = null;
+        synchronized (offerLock) {
+            if (!offersEnabled) refusal = "404 Not Found";
+            else if (pendingOffer != null) refusal = "429 Too Many Requests";
+            else pendingOffer = offer;
+        }
+        if (refusal != null) {
+            writeJson(s, refusal, "{\"accept\":false}");
+            return;
+        }
+        boolean unanswered;
+        try {
+            JSObject ev = new JSObject();
+            ev.put("id", offer.id);
+            ev.put("device", shorten(in.optString("device"), 40));
+            ev.put("name", shorten(in.optString("name"), 120));
+            ev.put("size", in.optLong("size", -1));
+            ev.put("count", offer.count);
+            ev.put("ip", s.getInetAddress() == null ? "" : s.getInetAddress().getHostAddress());
+            main.post(() -> notifyListeners("sendOffer", ev));
+            offer.answered.await(OFFER_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            synchronized (offerLock) {
+                unanswered = offer.open;
+                offer.open = false;
+                pendingOffer = null;
+            }
+        }
+        if (unanswered) {
+            JSObject ev = new JSObject();
+            ev.put("id", offer.id);
+            main.post(() -> notifyListeners("offerClosed", ev));
+        }
+        writeJson(s, "200 OK", offer.token == null
+                ? "{\"accept\":false}"
+                : "{\"accept\":true,\"token\":\"" + offer.token + "\"}");
+    }
+
+    private static String shorten(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max) + "…";
+    }
+
+    private void writeJson(Socket s, String status, String body) throws IOException {
+        writeResponse(s.getOutputStream(), status, "application/json", body.getBytes(StandardCharsets.UTF_8),
+                "Cache-Control: no-store\r\n");
+    }
+
+    private void handleTapRelay(Socket s, HttpRequest req) throws IOException {
+        OutputStream out = s.getOutputStream();
+        if (!tapRelayEnabled) {
+            writeResponse(out, "404 Not Found", "application/json", "{\"state\":\"off\"}".getBytes(StandardCharsets.UTF_8), null);
+            return;
+        }
+        if (!"POST".equals(req.method) || req.contentLength <= 0 || req.contentLength > 4096) {
+            writeResponse(out, "400 Bad Request", "application/json", "{\"ok\":false}".getBytes(StandardCharsets.UTF_8), null);
+            return;
+        }
+        byte[] body = new byte[(int) req.contentLength];
+        int off = 0;
+        while (off < body.length) {
+            int n = req.input.read(body, off, body.length - off);
+            if (n < 0) break;
+            off += n;
+        }
+        String base = req.path;
+        int q = base.indexOf('?');
+        if (q >= 0) base = base.substring(0, q);
+        String id = Long.toString(tapSeq.incrementAndGet());
+        TapReply reply = new TapReply();
+        tapPending.put(id, reply);
+        JSObject ev = new JSObject();
+        ev.put("id", id);
+        ev.put("path", base);
+        ev.put("body", new String(body, 0, off, StandardCharsets.UTF_8));
+        InetAddress from = s.getInetAddress();
+        ev.put("from", from != null ? from.getHostAddress() : "");
+        main.post(() -> notifyListeners("tapRequest", ev));
+        try {
+            reply.done.await(4, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        } finally {
+            tapPending.remove(id);
+        }
+        String status;
+        switch (reply.status) {
+            case 200: status = "200 OK"; break;
+            case 400: status = "400 Bad Request"; break;
+            case 403: status = "403 Forbidden"; break;
+            case 404: status = "404 Not Found"; break;
+            case 410: status = "410 Gone"; break;
+            case 429: status = "429 Too Many Requests"; break;
+            case 503: status = "503 Service Unavailable"; break;
+            default: status = "500 Internal Server Error";
+        }
+        writeResponse(out, status, "application/json", reply.body.getBytes(StandardCharsets.UTF_8),
+                "Cache-Control: no-store\r\n");
     }
 
     private String genReceiveToken() {
@@ -990,7 +1296,6 @@ public class FileServerPlugin extends Plugin {
     }
 
     private void stopReceiveServer() {
-        receiveRunning = false;
         try { if (receiveServer != null) receiveServer.close(); } catch (Exception ignored) {}
         receiveServer = null;
         receiveToken = null;
@@ -1001,6 +1306,10 @@ public class FileServerPlugin extends Plugin {
     // happens to enumerate first (that could be mobile data / rmnet, which
     // produces a QR/link the other device on the same Wi-Fi can never reach).
     private String getLocalIp() {
+        // Hosting our own hotspot: the other device is on that network, not on any
+        // Wi-Fi we may still be joined to.
+        String hotspotIp = HotspotPlugin.getActiveIp();
+        if (hotspotIp != null) return hotspotIp;
         String wifiIp = getWifiIp();
         if (wifiIp != null) return wifiIp;
         return getAnyInterfaceIp();
@@ -1051,14 +1360,23 @@ public class FileServerPlugin extends Plugin {
         return "127.0.0.1";
     }
 
-    private void copy(InputStream in, OutputStream out, long length) throws IOException {
+    private void copy(InputStream in, OutputStream out, long length, String offerId) throws IOException {
         byte[] buf = new byte[256 * 1024];
         long left = length;
+        long lastTick = 0;
         while (left > 0) {
             int n = in.read(buf, 0, (int) Math.min(buf.length, left));
             if (n == -1) break;
             out.write(buf, 0, n);
             left -= n;
+            if (offerId != null && System.currentTimeMillis() - lastTick > 200) {
+                lastTick = System.currentTimeMillis();
+                JSObject p = new JSObject();
+                p.put("offer", offerId);
+                p.put("received", length - left);
+                p.put("total", length);
+                main.post(() -> notifyListeners("receiveProgress", p));
+            }
         }
     }
 
@@ -1102,9 +1420,7 @@ public class FileServerPlugin extends Plugin {
     }
 
     private String guessMime(String name) {
-        String ext = MimeTypeMap.getFileExtensionFromUrl(name);
-        String mime = ext == null ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.US));
-        return mime == null ? "application/octet-stream" : mime;
+        return FileTypes.mimeForName(name);
     }
 
     private static class HttpRequest {
@@ -1112,6 +1428,7 @@ public class FileServerPlugin extends Plugin {
         String path;
         long contentLength;
         String range;
+        boolean fromApp;      // sent by goodfile itself, not by a web page
         InputStream input;
         byte[] bodyPrefix;
     }

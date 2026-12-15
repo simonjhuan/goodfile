@@ -10,6 +10,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FileServerPlugin.class);
         registerPlugin(DownloaderPlugin.class);
         registerPlugin(NsdPlugin.class);
+        registerPlugin(HotspotPlugin.class);
+        registerPlugin(OpenFilePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

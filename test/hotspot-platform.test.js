@@ -30,4 +30,20 @@ for (const ios of [true, false]) {
 for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
   if (match[1].trim()) new vm.Script(match[1]);
 }
+
+// The stub above can't notice a missing native half -- the button once shipped
+// with no plugin behind it. Check the real one exists, is registered and allowed.
+const read = rel => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+const javaDir = 'android/app/src/main/java/com/goodfile/app/';
+const native = read(javaDir + 'HotspotPlugin.java');
+assert.ok(/name = "Hotspot"/.test(native), 'native plugin must be named Hotspot, as the web app expects');
+for (const method of ['start', 'stop']) {
+  assert.ok(new RegExp(`@PluginMethod\\s+public void ${method}\\(PluginCall call\\)`).test(native), `Hotspot.${method} must be exposed`);
+}
+assert.ok(read(javaDir + 'MainActivity.java').includes('registerPlugin(HotspotPlugin.class)'), 'HotspotPlugin must be registered');
+assert.ok(read(javaDir + 'FileServerPlugin.java').includes('HotspotPlugin.getActiveIp()'), 'links must use the hotspot address while it is on');
+const manifest = read('android/app/src/main/AndroidManifest.xml');
+for (const permission of ['CHANGE_WIFI_STATE', 'NEARBY_WIFI_DEVICES', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']) {
+  assert.ok(manifest.includes(`android.permission.${permission}"`), `manifest must declare ${permission}`);
+}
 console.log('PASS Hotspot platform behavior and inline JavaScript syntax');

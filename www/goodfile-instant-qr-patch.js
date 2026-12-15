@@ -169,6 +169,12 @@
     });
   }
 
+  // Called when the network changes: a cached address would put the old IP in the next QR.
+  window.gfForgetIP = function(){
+    _cachedIP = null; _cachedIPTime = 0;
+    try{localStorage.removeItem(IP_CACHE_KEY);}catch(e){}
+  };
+
   function cacheIP(ip){
     _cachedIP = ip; _cachedIPTime = Date.now();
     try{localStorage.setItem(IP_CACHE_KEY, JSON.stringify({ip:ip, t:_cachedIPTime}));}catch(e){}
@@ -199,7 +205,7 @@
     pairCard.id = 'send-pair-card';
     pairCard.style.cssText = 'width:100%;padding:16px;border-radius:18px;background:linear-gradient(135deg,rgba(41,121,255,.19),rgba(0,230,118,.10));border:1px solid rgba(130,177,255,.34);text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.16)';
     pairCard.innerHTML = '<div style="font-size:11px;color:var(--t3);font-weight:800;letter-spacing:.8px">ส่งไปยัง PC โดยไม่ต้องพิมพ์ IP</div><div id="send-pair-code" style="font:900 46px/1.2 DM Mono,monospace;letter-spacing:12px;color:#82B1FF;padding-left:12px;margin:8px 0">----</div><div id="send-pair-note" style="font-size:12px;color:var(--t2)">กำลังสร้างรหัส 4 ตัว...</div><div id="send-pair-expiry" style="font-size:11px;color:var(--t3);margin-top:5px"></div><div id="send-pair-link" style="margin-top:12px;padding:9px 10px;border-radius:10px;background:rgba(10,15,30,.45);font:700 10px/1.4 DM Mono,monospace;color:#BFD5FF;word-break:break-all">กำลังเตรียมลิงก์...</div><button id="btn-send-pair-copy" type="button" disabled style="width:100%;margin-top:9px;padding:10px;border:0;border-radius:11px;background:#2979FF;color:white;font:800 12px DM Sans,sans-serif">คัดลอกลิงก์สำหรับ PC</button><div style="margin-top:10px;font-size:11px;color:var(--t3);line-height:1.55">1. PC เปิด <b style="color:#BFD5FF">gf.maew0009.workers.dev</b><br>2. กรอกรหัสนี้ แล้วกดดาวน์โหลด</div>';
-    wrap.appendChild(pairCard);
+    if(window.gfPcPairing) wrap.appendChild(pairCard);
     var copyPairBtn = $('btn-send-pair-copy');
     if(copyPairBtn)copyPairBtn.addEventListener('click',function(){if(window.goodfileCopyDownloadPairLink)window.goodfileCopyDownloadPairLink();});
     var pill = document.createElement('div');
@@ -234,6 +240,17 @@
       }else{qrDiv.textContent = url;dlog('⚠️ QR lib missing', '#ffaa44');}
     }
     makeQR();
+  }
+
+  // The QR was already painted for a server that never came up: leave that screen.
+  function serverFailed(){
+    var msg = 'เริ่มส่งไฟล์ไม่สำเร็จ กรุณาเปิดแอปใหม่อีกครั้ง';
+    if(window.go) window.go('send');
+    if(window.showErr) window.showErr(msg);
+    if(window.toast) window.toast('❌ '+msg);
+    if(window.setProgress) window.setProgress('Failed', 0);
+    if(window.hideXbar) window.hideXbar();
+    updateQRStatus('❌ Failed', '255,85,85');
   }
 
   function updateQRStatus(text, color){
@@ -280,6 +297,7 @@
   window.processFile = function(file){
     if(window.electronAPI && baseProcessFile){ return baseProcessFile(file); }
     if(!file){if(window.toast) window.toast('No file');return;}
+    if(!file._gfFromList) window._gfSendList = null;
     dlogReset();
     dlog('📂 File: '+file.name);
     dlog('📦 Size: '+fmtSize(file.size));
@@ -341,6 +359,9 @@
 
   /* native file list → 1 ไฟล์เสิร์ฟตรง / รูปล้วน = แกลเลอรี / อื่นๆ = zip */
   function gfServeFiles(plugin, files){
+    // What a direct phone-to-phone send delivers: the original files, not the zip or gallery.
+    window._gfSendList = files;
+    window._lastSavedUri = files[0].uri;
     if(files.length === 1) gfDirectServe(plugin, files[0]);
     else if(gfIsIOS()) gfZipFromUrls(files);  // iOS native has no gallery/readReceivedFile
     else if(files.every(function(f){return /^image\//.test(f.mimeType||'');})) gfGalleryServe(plugin, files);
@@ -421,7 +442,7 @@
         .catch(function(e){
           dlog('❌ Server err: '+(e&&e.message||e), '#ff5555');
           if(window.GFDiag) window.GFDiag.error('server.start.failed', {mode:'direct', err:(e&&e.message)||String(e)});
-          if(window.showErr) window.showErr('Server failed');
+          serverFailed();
         });
     }).catch(function(e){
       dlog('❌ IP error: '+(e&&e.message||e), '#ff5555');
@@ -465,7 +486,7 @@
         .catch(function(e){
           dlog('❌ Gallery err: '+(e&&e.message||e), '#ff5555');
           if(window.GFDiag) window.GFDiag.error('server.start.failed', {mode:'gallery', err:(e&&e.message)||String(e)});
-          if(window.showErr) window.showErr('Server failed');
+          serverFailed();
         });
     }).catch(function(e){
       dlog('❌ IP error: '+(e&&e.message||e), '#ff5555');
@@ -492,7 +513,9 @@
           blobs.forEach(function(b){zip.file(b.name,b.blob);});
           zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:5}}).then(function(zblob){
             var d=new Date().toISOString().slice(0,10);
-            window.processFile(new File([zblob],'goodfile-'+d+'.zip',{type:'application/zip'}));
+            var zf=new File([zblob],'goodfile-'+d+'.zip',{type:'application/zip'});
+            zf._gfFromList=true;
+            window.processFile(zf);
           });
         });
         return;
@@ -655,7 +678,7 @@
       })
       .catch(function(e){
         dlog('❌ Server err: '+(e&&e.message||e), '#ff5555');
-        if(window.showErr) window.showErr('Server failed');
+        serverFailed();
       });
   }
 

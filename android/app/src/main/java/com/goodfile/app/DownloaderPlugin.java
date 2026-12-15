@@ -1,10 +1,12 @@
 package com.goodfile.app;
 
 import android.content.ContentValues;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.webkit.MimeTypeMap;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -96,7 +98,7 @@ public class DownloaderPlugin extends Plugin {
                 }
             }
             if (cancelled) throw new CancelledException();
-            OutputTarget target = saveCompletedFile(fileName, part);
+            OutputTarget target = saveToDownloads(getContext(), fileName, part);
             part.delete();
             JSObject ev = completion(target);
             notifyListeners("downloadComplete", ev);
@@ -134,15 +136,18 @@ public class DownloaderPlugin extends Plugin {
         notifyListeners("downloadProgress", ev);
     }
 
-    private OutputTarget saveCompletedFile(String fileName, File part) throws Exception {
+    static OutputTarget saveToDownloads(Context context, String fileName, File part) throws Exception {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-            values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+            // Only types Android itself maps from this extension: for any other it would append
+            // a second extension to the name.
+            String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(FileTypes.extension(fileName));
+            values.put(MediaStore.Downloads.MIME_TYPE, mime == null ? FileTypes.UNKNOWN : mime);
             values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/goodfile");
-            Uri uri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            Uri uri = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new Exception("Cannot create download item");
-            try (InputStream in = new FileInputStream(part); OutputStream out = getContext().getContentResolver().openOutputStream(uri)) {
+            try (InputStream in = new FileInputStream(part); OutputStream out = context.getContentResolver().openOutputStream(uri)) {
                 if (out == null) throw new Exception("Cannot open download output");
                 copy(in, out);
             }
@@ -155,7 +160,7 @@ public class DownloaderPlugin extends Plugin {
         return new OutputTarget(file.getName(), file.getAbsolutePath(), Uri.fromFile(file), file.length());
     }
 
-    private void copy(InputStream in, OutputStream out) throws Exception {
+    private static void copy(InputStream in, OutputStream out) throws Exception {
         byte[] buf = new byte[256 * 1024];
         int n;
         while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
@@ -180,7 +185,7 @@ public class DownloaderPlugin extends Plugin {
         } catch (Exception e) { return Integer.toHexString(value.hashCode()); }
     }
 
-    private File uniqueFile(File dir, String name) {
+    static File uniqueFile(File dir, String name) {
         File f = new File(dir, name);
         if (!f.exists()) return f;
         int dot = name.lastIndexOf('.');
@@ -206,7 +211,7 @@ public class DownloaderPlugin extends Plugin {
         }
         return name;
     }
-    private static class OutputTarget {
+    static class OutputTarget {
         final String displayName;
         final String path;
         final Uri uri;

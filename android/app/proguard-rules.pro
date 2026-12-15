@@ -14,8 +14,12 @@
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+-keepattributes SourceFile,LineNumberTable
 
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
-#-renamesourcefileattribute SourceFile
+-renamesourcefileattribute SourceFile
+
+# Capacitor finds plugins, their methods and their permissions by reading annotations at run
+# time. Its bundled rules miss the annotations themselves, and the app then crashes on launch.
+-keep class com.getcapacitor.** { *; }
